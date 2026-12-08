@@ -1,0 +1,155 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["release/**"]
+
+permissions:
+  contents: write
+
+env:
+  RUST_VERSION: "1.100.1"
+  RUSTUP_TOOLCHAIN: "1.100.1"
+  QT_VERSION: "6.11.3"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpipewire-0.3-dev libclang-dev clang pkg-config \
+            libgl-dev libegl-dev libxkbcommon-dev libfontconfig1-dev patchelf
+
+      - name: Qt ${{ env.QT_VERSION }}
+        run: |
+          pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$HOME/Qt"
+          echo "QMAKE=$HOME/Qt/$QT_VERSION/gcc_64/bin/qmake6" >> "$GITHUB_ENV"
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal
+
+      - name: Bundle
+        run: tools/bundle-linux.sh
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: linux
+          path: target/SkyEQ-linux-x86_64.tar.gz
+
+  windows:
+    name: Windows app
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Qt ${{ env.QT_VERSION }} (MSVC)
+        run: |
+          qt="C:/Qt/$QT_VERSION/msvc2022_64"
+          v="${QT_VERSION//./}"
+          repo="https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_$v/qt6_${v}_msvc2022_64"
+          pkg="qt.qt6.$v.win64_msvc2022_64"
+          curl -fsSL "$repo/Updates.xml" -o qt-updates.xml
+          python - "$pkg" > qt-archives.txt <<'EOF'
+          import sys
+          import xml.etree.ElementTree as ET
+          for p in ET.parse("qt-updates.xml").getroot().iter("PackageUpdate"):
+              if p.findtext("Name") == sys.argv[1]:
+                  version = p.findtext("Version")
+                  for a in p.findtext("DownloadableArchives").split(","):
+                      a = a.strip()
+                      if a.split("-")[0] in ("qtbase", "qtsvg", "qtdeclarative", "d3dcompiler_47", "opengl32sw"):
+                          print(version + a)
+          EOF
+          test -s qt-archives.txt
+          mkdir -p C:/Qt
+          while read -r a; do
+            a="${a%$'\r'}"
+            echo "Qt archive: $a"
+            curl -fsSL "$repo/$pkg/$a" -o qt-part.7z
+            7z x -y -bd -o"C:/Qt" qt-part.7z > /dev/null
+          done < qt-archives.txt
+          ls "$qt"
+          printf '[Paths]\nPrefix=..\n' > "$qt/bin/qt.conf"
+          "$qt/bin/qmake6.exe" -query QT_VERSION
+          echo "QMAKE=$qt/bin/qmake6.exe" >> "$GITHUB_ENV"
+          echo "$qt/bin" >> "$GITHUB_PATH"
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal
+
+      - name: Bundle
+        run: |
+          cargo build --release -p skyeq-qt
+          llvm-readobj --coff-resources target/release/skyeq.exe | grep -q IDI_ICON1
+          rm -rf dist && mkdir -p dist/SkyEQ
+          cp target/release/skyeq.exe dist/SkyEQ/
+          windeployqt.exe --release --no-translations --qmldir crates/skyeq-qt/qml dist/SkyEQ/skyeq.exe
+          cp README.md dist/SkyEQ/
+          (cd dist && 7z a -tzip ../SkyEQ-windows-x64.zip SkyEQ > /dev/null)
+          ls -la SkyEQ-windows-x64.zip
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: windows
+          path: SkyEQ-windows-x64.zip
+
+  macos:
+    name: macOS app
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Qt ${{ env.QT_VERSION }}
+        run: |
+          pipx run aqtinstall install-qt mac desktop "$QT_VERSION" clang_64 -O "$HOME/Qt"
+          echo "QMAKE=$HOME/Qt/$QT_VERSION/macos/bin/qmake6" >> "$GITHUB_ENV"
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal
+
+      - name: Bundle
+        run: |
+          tools/bundle-macos.sh
+          ditto -c -k --keepParent target/SkyEQ.app SkyEQ-macos-arm64.zip
+          ls -la SkyEQ-macos-arm64.zip
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: macos
+          path: SkyEQ-macos-arm64.zip
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="packaging/release-notes/${GITHUB_REF_NAME}.md"
+          test -f "$notes"
+          gh release create "$GITHUB_REF_NAME" dist/* --draft \
+            --title "SkyEQ ${GITHUB_REF_NAME#v}" --notes-file "$notes"
