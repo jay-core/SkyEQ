@@ -89,7 +89,7 @@ pub(crate) fn interpolate(points: &[Point], freq: Hertz) -> f64 {
             && b.freq.get() > a.freq.get()
             && f <= b.freq.get()
         {
-            let t = (f / a.freq.get()).ln() / (b.freq.get() / a.freq.get()).ln();
+            let t = libm::log(f / a.freq.get()) / libm::log(b.freq.get() / a.freq.get());
             // Written so that a point's own frequency gives its gain exactly
             // (t = 1 → 0·a + b), so reading a curve at its points is lossless.
             return a.gain.get() * (1.0 - t) + b.gain.get() * t;

@@ -49,7 +49,7 @@ const HOLD_FALL: f64 = 12.0;
 
 /// `power` (a sine's squared amplitude) in dB, never below [`FLOOR`].
 fn decibels(power: f64) -> f64 {
-    (10.0 * power.log10()).max(FLOOR)
+    (10.0 * libm::log10(power)).max(FLOOR)
 }
 
 /// A radix-2 FFT of one size, its tables made once.
@@ -70,7 +70,7 @@ impl Fft {
         let twiddles = (0..size / 2)
             .map(|k| {
                 let angle = -2.0 * PI * real(k) / real(size);
-                (angle.cos(), angle.sin())
+                (libm::cos(angle), libm::sin(angle))
             })
             .collect();
         let order = (0..size)
@@ -191,10 +191,10 @@ impl Biquad {
 /// The two K-weighting sections of ITU-R BS.1770 at `rate`: the head's
 /// high shelf, then the high-pass.
 fn k_weighting(rate: f64) -> [Biquad; 2] {
-    let k = (PI * 1_681.974_450_955_533 / rate).tan();
+    let k = libm::tan(PI * 1_681.974_450_955_533 / rate);
     let q = 0.707_175_236_955_419_6;
-    let vh = 10.0_f64.powf(3.999_843_853_973_347 / 20.0);
-    let vb = vh.powf(0.499_666_774_154_541_6);
+    let vh = libm::pow(10.0, 3.999_843_853_973_347 / 20.0);
+    let vb = libm::pow(vh, 0.499_666_774_154_541_6);
     let a0 = 1.0 + k / q + k * k;
     let shelf = Biquad::new(
         [
@@ -204,7 +204,7 @@ fn k_weighting(rate: f64) -> [Biquad; 2] {
         ],
         [2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0],
     );
-    let k = (PI * 38.135_470_876_024_44 / rate).tan();
+    let k = libm::tan(PI * 38.135_470_876_024_44 / rate);
     let q = 0.500_327_037_323_877_3;
     let a0 = 1.0 + k / q + k * k;
     let high_pass = Biquad::new(
@@ -227,10 +227,10 @@ fn interpolator() -> Vec<[f64; 2 * REACH]> {
                 let sinc = if u.abs() < 1e-12 {
                     1.0
                 } else {
-                    (PI * u).sin() / (PI * u)
+                    libm::sin(PI * u) / (PI * u)
                 };
                 let r = u / real(REACH);
-                let window = 0.42 + 0.5 * (PI * r).cos() + 0.08 * (2.0 * PI * r).cos();
+                let window = 0.42 + 0.5 * libm::cos(PI * r) + 0.08 * libm::cos(2.0 * PI * r);
                 *tap = sinc * window;
             }
             let sum: f64 = taps.iter().sum();
@@ -354,7 +354,7 @@ impl Meters {
             (e + b.energy, n + f64::from(b.frames))
         });
         if frames > 0.0 {
-            (-0.691 + 10.0 * (energy / frames).log10()).max(FLOOR)
+            (-0.691 + 10.0 * libm::log10(energy / frames)).max(FLOOR)
         } else {
             FLOOR
         }
@@ -412,12 +412,12 @@ impl Analyzer {
     pub fn new(rate: u32, centres: &[f64]) -> Self {
         let rate_hz = f64::from(rate.max(1));
         let window: Vec<f64> = (0..SIZE)
-            .map(|n| 0.5 - 0.5 * (2.0 * PI * real(n) / real(SIZE)).cos())
+            .map(|n| 0.5 - 0.5 * libm::cos(2.0 * PI * real(n) / real(SIZE)))
             .collect();
         let power: f64 = window.iter().map(|w| w * w).sum();
         let spacing = rate_hz / real(SIZE);
         let last = SIZE / 2 - 1;
-        let edge = 2.0_f64.powf(1.0 / 6.0);
+        let edge = libm::pow(2.0, 1.0 / 6.0);
         let bins = centres
             .iter()
             .map(|&centre| {

@@ -4,6 +4,10 @@
 //! (its peak check then runs on nearly every sample). A measurement, run by
 //! hand in release:
 //! `cargo test --release -p skyeq-app --test chain_cost -- --ignored --nocapture`.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests build their signals with std maths; product code uses libm (card R-10)"
+)]
 
 use std::time::{Duration, Instant, SystemTime};
 

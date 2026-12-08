@@ -246,7 +246,7 @@ fn spec(
 /// The Q of a bell `octaves` wide: `Q = 2^(N/2) / (2^N − 1)`, the analog
 /// relation (Equalizer APO's digital formula aims at the same analog width).
 fn q_of_octaves(octaves: f64) -> f64 {
-    let p = octaves.exp2();
+    let p = libm::exp2(octaves);
     p.sqrt() / (p - 1.0)
 }
 

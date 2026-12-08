@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 skyeq-rt.workspace = true
+# Portable maths: the same bits on every system (card R-10).
+libm.workspace = true
 skyeq-core.workspace = true
 skyeq-engine.workspace = true
 skyeq-backend-api.workspace = true

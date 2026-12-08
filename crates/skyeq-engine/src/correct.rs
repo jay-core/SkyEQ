@@ -106,7 +106,7 @@ fn read(measured: &[(f64, f64)], hz: f64) -> f64 {
     let after = measured.partition_point(|&(f, _)| f < hz);
     match (measured.get(after.wrapping_sub(1)), measured.get(after)) {
         (Some(&(f0, d0)), Some(&(f1, d1))) => {
-            let t = (hz / f0).ln() / (f1 / f0).ln();
+            let t = libm::log(hz / f0) / libm::log(f1 / f0);
             d0 + t * (d1 - d0)
         }
         (Some(&(_, d)), None) | (None, Some(&(_, d))) => d,
@@ -116,14 +116,14 @@ fn read(measured: &[(f64, f64)], hz: f64) -> f64 {
 
 /// The fade at the ends of the corrected band: 1 inside, 0 beyond.
 fn fade(limits: &Limits, hz: f64) -> f64 {
-    let inside = (hz / limits.low).log2().min((limits.high / hz).log2());
+    let inside = libm::log2(hz / limits.low).min(libm::log2(limits.high / hz));
     let x = (inside / FADE_OCTAVES).clamp(0.0, 1.0);
-    0.5 - 0.5 * (core::f64::consts::PI * x).cos()
+    0.5 - 0.5 * libm::cos(core::f64::consts::PI * x)
 }
 
 /// The Q of a bell whose half-gain points are `octaves` apart.
 fn q_of(octaves: f64) -> f64 {
-    let x = (core::f64::consts::LN_2 / 2.0 * octaves.max(0.1)).sinh();
+    let x = libm::sinh(core::f64::consts::LN_2 / 2.0 * octaves.max(0.1));
     1.0 / (2.0 * x)
 }
 
@@ -168,22 +168,22 @@ impl Knobs {
     fn band(&self) -> Option<BandSpec> {
         Some(BandSpec {
             kind: FilterKind::Bell,
-            freq: Hertz::try_new(self.ln_hz.exp()).ok()?,
+            freq: Hertz::try_new(libm::exp(self.ln_hz)).ok()?,
             gain: Decibels::try_new(self.gain).ok()?,
-            q: Q::try_new(self.ln_q.exp()).ok()?,
+            q: Q::try_new(libm::exp(self.ln_q)).ok()?,
         })
     }
 
     /// These knobs with knob `which` (0 frequency, 1 gain, 2 Q) moved `by`,
     /// held within the grid and the limits.
     fn moved(self, which: usize, by: f64, goal: &Goal<'_>) -> Self {
-        let low = goal.grid.first().map_or(LOWEST_HZ, |hz| *hz).ln();
-        let high = goal.grid.last().map_or(HIGHEST_HZ, |hz| *hz).ln();
+        let low = libm::log(goal.grid.first().map_or(LOWEST_HZ, |hz| *hz));
+        let high = libm::log(goal.grid.last().map_or(HIGHEST_HZ, |hz| *hz));
         let mut k = self;
         match which {
             0 => k.ln_hz = (k.ln_hz + by).clamp(low, high),
             1 => k.gain = goal.limits.hold(k.gain + by),
-            _ => k.ln_q = (k.ln_q + by).clamp(Q_RANGE.0.ln(), Q_RANGE.1.ln()),
+            _ => k.ln_q = (k.ln_q + by).clamp(libm::log(Q_RANGE.0), libm::log(Q_RANGE.1)),
         }
         k
     }
@@ -242,10 +242,10 @@ pub fn correction(
         return Err(CorrectError::TooFew);
     }
     let offset = level.iter().sum::<f64>() / f64::from(u32::try_from(level.len()).unwrap_or(1));
-    let lowest = limits.low * 2_f64.powf(-FADE_OCTAVES);
-    let highest = limits.high * 2_f64.powf(FADE_OCTAVES);
+    let lowest = limits.low * libm::pow(2.0, -FADE_OCTAVES);
+    let highest = limits.high * libm::pow(2.0, FADE_OCTAVES);
     let grid: Vec<f64> = (0..=GRID_MAX)
-        .map(|k| lowest * 2_f64.powf(f64::from(k) / PER_OCTAVE))
+        .map(|k| lowest * libm::pow(2.0, f64::from(k) / PER_OCTAVE))
         .take_while(|&hz| hz <= highest)
         .collect();
     let want = grid
@@ -277,9 +277,9 @@ fn place(goal: &Goal<'_>) -> Vec<Knobs> {
             break;
         }
         let k = Knobs {
-            ln_hz: hz.ln(),
+            ln_hz: libm::log(hz),
             gain: goal.limits.hold(top),
-            ln_q: q_of(width(&rest, peak)).clamp(Q_RANGE.0, Q_RANGE.1).ln(),
+            ln_q: libm::log(q_of(width(&rest, peak)).clamp(Q_RANGE.0, Q_RANGE.1)),
         };
         for (r, c) in rest.iter_mut().zip(k.column(goal)) {
             *r -= c;
@@ -301,7 +301,7 @@ fn polish(goal: &Goal<'_>, knobs: &mut [Knobs]) {
     }
     let mut best = cost(goal, &total);
     let (hz, db, q) = FIRST_STEPS;
-    let mut steps = [hz * core::f64::consts::LN_2, db, q.ln()];
+    let mut steps = [hz * core::f64::consts::LN_2, db, libm::log(q)];
     for _ in 0..SWEEPS {
         let mut better = false;
         for (k, column) in knobs.iter_mut().zip(columns.iter_mut()) {

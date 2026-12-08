@@ -31,6 +31,13 @@
 //! P2: every module is defined and tested.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "tests build their signals with std maths; product code uses libm (card R-10)"
+    )
+)]
 
 pub mod block;
 pub mod chain;

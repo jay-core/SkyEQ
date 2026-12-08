@@ -14,6 +14,13 @@
 //! The process callback does no allocation and takes no lock: it copies the
 //! frames `fill` wrote into PipeWire's buffer.
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "tests build their signals with std maths; product code uses libm (card R-10)"
+    )
+)]
 
 use std::sync::mpsc;
 use std::thread::JoinHandle;
