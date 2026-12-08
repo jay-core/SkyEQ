@@ -44,7 +44,7 @@ while [ "$copied" = 1 ]; do
             copied=1
         fi
     done < <(find "$out" -type f \( -name '*.so*' -o -path "$out/bin/skyeq" \) -print0 \
-        | xargs -0 ldd 2>/dev/null | awk -v q="$qlib/" 'index($3, q) == 1 { print $3 }' | sort -u)
+        | LD_LIBRARY_PATH="$qlib" xargs -0 ldd 2>/dev/null | awk -v q="$qlib/" 'index($3, q) == 1 { print $3 }' | sort -u)
 done
 
 cp packaging/linux/skyeq.desktop "$out/share/applications/"
