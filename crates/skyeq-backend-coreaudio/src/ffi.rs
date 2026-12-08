@@ -63,15 +63,8 @@ unsafe extern "C" {
         why: *mut c_char,
         len: i32,
     ) -> *mut RawStream;
-    fn skyeq_ca_open_play(
-        uid: *const c_char,
-        rate: f64,
-        fill: RawFill,
-        ctx: *mut c_void,
-        why: *mut c_char,
-        len: i32,
-    ) -> *mut RawStream;
-    fn skyeq_ca_open_record(
+    fn skyeq_ca_open_unit(
+        input: i32,
         uid: *const c_char,
         rate: f64,
         fill: RawFill,
@@ -227,28 +220,21 @@ impl Stream {
     }
 
     /// Plays what `fill` writes at `rate` Hz to the output `uid`, or to the
-    /// default output.
-    pub(crate) fn play(uid: Option<&str>, rate: f64, fill: Fill) -> Result<Self, String> {
+    /// default output (`input` false); or records the input `uid`, or the
+    /// default input, handing it to `fill` (`input` true).
+    pub(crate) fn unit(
+        input: bool,
+        uid: Option<&str>,
+        rate: f64,
+        fill: Fill,
+    ) -> Result<Self, String> {
         let uid = uid
             .map(CString::new)
             .transpose()
-            .map_err(|_| "the output's name is not valid")?;
+            .map_err(|_| "the device's name is not valid")?;
         let ptr = uid.as_deref().map_or(core::ptr::null(), CStr::as_ptr);
         Self::open(fill, |ctx, why, len| unsafe {
-            skyeq_ca_open_play(ptr, rate, trampoline, ctx, why, len)
-        })
-        .map_err(|(why, _)| why)
-    }
-
-    /// Records the input `uid`, or the default input, at `rate` Hz.
-    pub(crate) fn record(uid: Option<&str>, rate: f64, fill: Fill) -> Result<Self, String> {
-        let uid = uid
-            .map(CString::new)
-            .transpose()
-            .map_err(|_| "the input's name is not valid")?;
-        let ptr = uid.as_deref().map_or(core::ptr::null(), CStr::as_ptr);
-        Self::open(fill, |ctx, why, len| unsafe {
-            skyeq_ca_open_record(ptr, rate, trampoline, ctx, why, len)
+            skyeq_ca_open_unit(i32::from(input), ptr, rate, trampoline, ctx, why, len)
         })
         .map_err(|(why, _)| why)
     }

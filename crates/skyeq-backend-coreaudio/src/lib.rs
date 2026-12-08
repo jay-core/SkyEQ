@@ -13,7 +13,7 @@
 //!   for.
 //!
 //! The Core Audio calls are in `src/coreaudio.m`, compiled by the command-line
-//! tools' clang (D37); [`ffi`] is the only module with `unsafe`. On other
+//! tools' clang (D37); `ffi` is the only module with `unsafe`. On other
 //! systems this crate is empty.
 
 #[cfg(target_os = "macos")]
@@ -72,7 +72,7 @@ mod mac {
         F: FnMut(&mut [f32]) + Send + 'static,
     {
         let uid = target.map(|t| t.name);
-        Stream::play(uid.as_deref(), f64::from(rate), Box::new(fill)).map(Playback)
+        Stream::unit(false, uid.as_deref(), f64::from(rate), Box::new(fill)).map(Playback)
     }
 
     /// Records `source` at `rate` Hz as interleaved stereo, handing each
@@ -93,6 +93,6 @@ mod mac {
             }
         };
         let fill = move |block: &mut [f32]| take(block);
-        Stream::record(uid.as_deref(), f64::from(rate), Box::new(fill)).map(Recording)
+        Stream::unit(true, uid.as_deref(), f64::from(rate), Box::new(fill)).map(Recording)
     }
 }

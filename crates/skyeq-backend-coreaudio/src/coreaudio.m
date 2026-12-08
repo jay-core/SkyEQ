@@ -529,16 +529,22 @@ static AudioStreamBasicDescription stereo(double rate) {
 }
 
 /// Plays what `fill` writes, interleaved stereo at `rate`, to the output
-/// with this UID, or to the default output (following it) if `uid` is
-/// NULL. Apple's unit converts the rate. NULL, with the reason, if it
-/// cannot start.
-skyeq_ca_stream *skyeq_ca_open_play(const char *uid, double rate, skyeq_ca_fill fill, void *ctx, char *why, int32_t len) {
+/// with this UID, or to the default output (following it) if `uid` is NULL;
+/// Apple's unit converts the rate. Or, with `input`, records the input with
+/// this UID, or the default input, handing each block to `fill`; the input
+/// must run at `rate`. NULL, with the reason, if it cannot start.
+skyeq_ca_stream *skyeq_ca_open_unit(int32_t input, const char *uid, double rate, skyeq_ca_fill fill, void *ctx, char *why, int32_t len) {
     @autoreleasepool {
-        AudioObjectID dev = kAudioObjectUnknown;
-        if (uid != NULL) {
-            dev = device_of([NSString stringWithUTF8String:uid]);
-            if (dev == kAudioObjectUnknown) {
-                say(why, len, @"the output is gone");
+        AudioObjectID dev = uid != NULL ? device_of([NSString stringWithUTF8String:uid]) : input ? skyeq_ca_default(0) : kAudioObjectUnknown;
+        if ((uid != NULL || input) && dev == kAudioObjectUnknown) {
+            say(why, len, input ? @"no microphone is connected" : @"the output is gone");
+            return NULL;
+        }
+        if (input) {
+            double device_rate = 0;
+            get(dev, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, sizeof device_rate, &device_rate);
+            if (fabs(device_rate - rate) > 0.5) {
+                say(why, len, [NSString stringWithFormat:@"the microphone runs at %.0f Hz; set it to %.0f Hz in Audio MIDI Setup", device_rate, rate]);
                 return NULL;
             }
         }
@@ -546,14 +552,16 @@ skyeq_ca_stream *skyeq_ca_open_play(const char *uid, double rate, skyeq_ca_fill 
         if (s == NULL) {
             return NULL;
         }
-        OSStatus e = unit_on(s, dev, 0);
+        OSStatus e = unit_on(s, dev, input);
         AudioStreamBasicDescription f = stereo(rate);
-        AURenderCallbackStruct cb = {play_render, s};
+        AURenderCallbackStruct cb = {input ? record_input : play_render, s};
         if (e == noErr) {
-            e = AudioUnitSetProperty(s->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
+            e = AudioUnitSetProperty(s->unit, kAudioUnitProperty_StreamFormat, input ? kAudioUnitScope_Output : kAudioUnitScope_Input, input ? 1 : 0, &f,
+                                     sizeof f);
         }
         if (e == noErr) {
-            e = AudioUnitSetProperty(s->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
+            e = AudioUnitSetProperty(s->unit, input ? kAudioOutputUnitProperty_SetInputCallback : kAudioUnitProperty_SetRenderCallback,
+                                     input ? kAudioUnitScope_Global : kAudioUnitScope_Input, 0, &cb, sizeof cb);
         }
         if (e == noErr) {
             e = AudioUnitInitialize(s->unit);
@@ -562,49 +570,8 @@ skyeq_ca_stream *skyeq_ca_open_play(const char *uid, double rate, skyeq_ca_fill 
             e = AudioOutputUnitStart(s->unit);
         }
         if (e != noErr) {
-            return fail(s, why, len, [NSString stringWithFormat:@"the output could not play (Core Audio error %d)", (int)e]);
-        }
-        return s;
-    }
-}
-
-/// Records the input with this UID, or the default input if NULL, as
-/// interleaved stereo at `rate`, handing each block to `fill`. The input
-/// must run at `rate`. NULL, with the reason, if it cannot start.
-skyeq_ca_stream *skyeq_ca_open_record(const char *uid, double rate, skyeq_ca_fill fill, void *ctx, char *why, int32_t len) {
-    @autoreleasepool {
-        AudioObjectID dev = uid != NULL ? device_of([NSString stringWithUTF8String:uid]) : skyeq_ca_default(0);
-        if (dev == kAudioObjectUnknown) {
-            say(why, len, @"no microphone is connected");
-            return NULL;
-        }
-        double device_rate = 0;
-        get(dev, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, sizeof device_rate, &device_rate);
-        if (fabs(device_rate - rate) > 0.5) {
-            say(why, len, [NSString stringWithFormat:@"the microphone runs at %.0f Hz; set it to %.0f Hz in Audio MIDI Setup", device_rate, rate]);
-            return NULL;
-        }
-        skyeq_ca_stream *s = stream_new(fill, ctx);
-        if (s == NULL) {
-            return NULL;
-        }
-        OSStatus e = unit_on(s, dev, 1);
-        AudioStreamBasicDescription f = stereo(rate);
-        AURenderCallbackStruct cb = {record_input, s};
-        if (e == noErr) {
-            e = AudioUnitSetProperty(s->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &f, sizeof f);
-        }
-        if (e == noErr) {
-            e = AudioUnitSetProperty(s->unit, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &cb, sizeof cb);
-        }
-        if (e == noErr) {
-            e = AudioUnitInitialize(s->unit);
-        }
-        if (e == noErr) {
-            e = AudioOutputUnitStart(s->unit);
-        }
-        if (e != noErr) {
-            return fail(s, why, len, [NSString stringWithFormat:@"the microphone could not start (Core Audio error %d)", (int)e]);
+            NSString *what = input ? @"the microphone could not start" : @"the output could not play";
+            return fail(s, why, len, [NSString stringWithFormat:@"%@ (Core Audio error %d)", what, (int)e]);
         }
         return s;
     }

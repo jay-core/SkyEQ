@@ -21,11 +21,13 @@ mod tests;
 
 pub use skyeq_backend_api::host::{OutputChoice, OutputInfo, Report};
 
+use skyeq_backend_api::host::{Link, Request};
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::AtomicU32;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -90,25 +92,11 @@ impl Config {
     }
 }
 
-/// What the window asks of the loop.
-enum Request {
-    /// System-wide on or off.
-    Default(bool),
-    /// Send to this output (an [`OutputChoice::id`]).
-    Choose(String),
-    /// Give the default back and stop.
-    Quit,
-}
-
 /// The running system-wide sound. Dropping it gives the default output back
 /// and stops.
 pub struct System {
-    /// To the loop.
-    requests: pw::channel::Sender<Request>,
-    /// From the loop.
-    reports: mpsc::Receiver<Report>,
-    /// Dropouts SkyEQ caused so far.
-    gaps: Arc<AtomicU32>,
+    /// What the window asks and is told.
+    link: Link,
     /// The loop's thread.
     thread: Option<JoinHandle<()>>,
     /// Closed by the thread as it ends.
@@ -123,33 +111,15 @@ impl core::fmt::Debug for System {
     }
 }
 
+impl core::ops::Deref for System {
+    type Target = Link;
+
+    fn deref(&self) -> &Link {
+        &self.link
+    }
+}
+
 impl System {
-    /// System-wide on (SkyEQ becomes the default output) or off (yours comes
-    /// back).
-    pub fn set_default(&self, on: bool) {
-        let _ = self.requests.send(Request::Default(on));
-    }
-
-    /// Sends SkyEQ's sound to the output `id` (an [`OutputChoice::id`]),
-    /// switching its device to that port, as picking it in Settings does.
-    /// Nothing happens for an output with nothing connected, or with a
-    /// fixed target (tests).
-    pub fn choose(&self, id: &str) {
-        let _ = self.requests.send(Request::Choose(id.to_owned()));
-    }
-
-    /// Reports since the last call, oldest first.
-    #[must_use]
-    pub fn reports(&self) -> Vec<Report> {
-        self.reports.try_iter().collect()
-    }
-
-    /// Dropouts SkyEQ caused so far: buffers it had no input or no room for.
-    #[must_use]
-    pub fn gaps(&self) -> u32 {
-        self.gaps.load(Ordering::Relaxed)
-    }
-
     /// Gives the default output back and stops.
     pub fn stop(mut self) {
         self.shut();
@@ -158,7 +128,7 @@ impl System {
     /// Asks the loop to stop, and waits for it at most [`STOP_WAIT`].
     fn shut(&mut self) {
         if let Some(thread) = self.thread.take() {
-            let _ = self.requests.send(Request::Quit);
+            self.link.quit();
             // A loop that does not end in time is left to end on its own,
             // rather than hanging the window.
             if !matches!(
@@ -180,7 +150,7 @@ impl Drop for System {
 /// Starts the system-wide sound: SkyEQ's output appears in PipeWire, and
 /// `effect` runs on every buffer apps play into it (interleaved stereo, in
 /// place, on PipeWire's audio thread). System-wide starts off; see
-/// [`System::set_default`].
+/// [`Link::set_default`].
 ///
 /// # Errors
 /// [`StreamError`] if PipeWire is not running or the streams cannot connect.
@@ -209,10 +179,11 @@ where
             }
         })
         .map_err(|_| StreamError::Thread)?;
+    let post = move |r| {
+        let _ = requests.send(r);
+    };
     let mut system = System {
-        requests,
-        reports,
-        gaps,
+        link: Link::new(post, reports, gaps),
         thread: Some(thread),
         finished,
     };

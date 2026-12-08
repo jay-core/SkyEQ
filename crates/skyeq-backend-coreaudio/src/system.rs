@@ -25,7 +25,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use skyeq_backend_api::DeviceKind;
-use skyeq_backend_api::host::{OutputChoice, OutputInfo, Report};
+use skyeq_backend_api::host::{Link, OutputChoice, OutputInfo, Report, Request};
 use skyeq_core::units::{Rate, SampleRate};
 
 use crate::ffi::{self, Device, Fill, Stream};
@@ -72,54 +72,24 @@ pub(crate) fn default_output(outputs: &[Device]) -> Option<&Device> {
     outputs.iter().find(|d| d.id == id)
 }
 
-/// What the window asks of the worker.
-enum Request {
-    /// System-wide on or off.
-    Default(bool),
-    /// Make this output the default.
-    Choose(String),
-    /// End the tap and stop.
-    Quit,
-}
-
 /// SkyEQ's system-wide sound on macOS, running on its own thread until
-/// stopped or dropped.
+/// stopped or dropped. The window talks to it through its [`Link`].
 pub struct System {
-    /// To the worker.
-    requests: Sender<Request>,
-    /// From the worker.
-    reports: Receiver<Report>,
-    /// Blocks the output dropped.
-    gaps: Arc<AtomicU32>,
+    /// What the window asks and is told.
+    link: Link,
     /// The worker.
     worker: Option<JoinHandle<()>>,
 }
 
+impl core::ops::Deref for System {
+    type Target = Link;
+
+    fn deref(&self) -> &Link {
+        &self.link
+    }
+}
+
 impl System {
-    /// System-wide on (the tap runs) or off (apps play straight to the
-    /// output).
-    pub fn set_default(&self, on: bool) {
-        let _ = self.requests.send(Request::Default(on));
-    }
-
-    /// Makes the output `id` (an [`OutputChoice::id`]) the default output,
-    /// as picking it in Sound settings does.
-    pub fn choose(&self, id: &str) {
-        let _ = self.requests.send(Request::Choose(id.to_owned()));
-    }
-
-    /// Reports since the last call, oldest first.
-    #[must_use]
-    pub fn reports(&self) -> Vec<Report> {
-        self.reports.try_iter().collect()
-    }
-
-    /// Blocks the output dropped while SkyEQ played.
-    #[must_use]
-    pub fn gaps(&self) -> u32 {
-        self.gaps.load(Ordering::Relaxed)
-    }
-
     /// Ends the tap, so the apps play straight to the output again, and
     /// waits for the worker.
     pub fn stop(mut self) {
@@ -128,7 +98,7 @@ impl System {
 
     /// Asks the worker to stop and waits for it.
     fn end(&mut self) {
-        let _ = self.requests.send(Request::Quit);
+        self.link.quit();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -142,7 +112,7 @@ impl Drop for System {
 }
 
 /// Starts SkyEQ's system-wide sound at `rate` Hz, running `effect` on each
-/// block of interleaved stereo. It starts off; [`System::set_default`]
+/// block of interleaved stereo. It starts off; [`Link::set_default`]
 /// turns it on.
 ///
 /// # Errors
@@ -154,7 +124,7 @@ where
     if !ffi::taps() {
         return Err("system-wide sound needs macOS 14.2 or later".to_owned());
     }
-    let (requests, requests_rx) = mpsc::channel();
+    let (requests, requests_rx) = mpsc::channel::<Request>();
     let (reports_tx, reports) = mpsc::channel();
     let gaps = Arc::new(AtomicU32::new(0));
     let mut worker = Worker::new(rate, Box::new(effect), reports_tx, Arc::clone(&gaps));
@@ -162,10 +132,11 @@ where
         .name("skyeq-system".to_owned())
         .spawn(move || worker.run(&requests_rx))
         .map_err(|e| format!("cannot start: {e}"))?;
+    let post = move |r| {
+        let _ = requests.send(r);
+    };
     Ok(System {
-        requests,
-        reports,
-        gaps,
+        link: Link::new(post, reports, gaps),
         worker: Some(handle),
     })
 }
@@ -194,7 +165,7 @@ struct Worker {
     running: Option<Running>,
     /// Overloads of the taps that ended.
     gaps_before: u32,
-    /// Shared with [`System::gaps`].
+    /// Shared with [`Link::gaps`].
     gaps: Arc<AtomicU32>,
     /// To the window.
     reports: Sender<Report>,

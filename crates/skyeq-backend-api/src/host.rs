@@ -6,6 +6,10 @@
 //! is the same on every system. They moved here unchanged from the PipeWire
 //! crate, which uses them from here.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::Receiver;
+
 use crate::DeviceKind;
 
 /// Where a stream plays, or which output or input a capture records, if
@@ -83,4 +87,123 @@ pub enum Report {
     /// started for: the window starts SkyEQ's output again at this rate.
     /// Only macOS sends it (card R-13); PipeWire converts the rate itself.
     Rate(u32),
+}
+
+/// What the window asks of a backend's system-wide sound.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// System-wide on or off.
+    Default(bool),
+    /// Send to this output (an [`OutputChoice::id`]), as picking it in the
+    /// system's settings does.
+    Choose(String),
+    /// End the system-wide sound and stop.
+    Quit,
+}
+
+/// The window's side of a backend's system-wide sound, the same on every
+/// system: what it asks, what it is told, and the dropouts so far. Each
+/// backend's `System` derefs to it (card R-13).
+pub struct Link {
+    /// Hands a request to the backend's loop.
+    post: Box<dyn Fn(Request) + Send>,
+    /// From the loop.
+    reports: Receiver<Report>,
+    /// Dropouts SkyEQ caused so far, counted by the loop.
+    gaps: Arc<AtomicU32>,
+}
+
+impl core::fmt::Debug for Link {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Link")
+            .field("gaps", &self.gaps())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Link {
+    /// A link that posts requests with `post`, reads reports from
+    /// `reports` and dropouts from `gaps`.
+    pub fn new(
+        post: impl Fn(Request) + Send + 'static,
+        reports: Receiver<Report>,
+        gaps: Arc<AtomicU32>,
+    ) -> Self {
+        Self {
+            post: Box::new(post),
+            reports,
+            gaps,
+        }
+    }
+
+    /// System-wide on or off.
+    pub fn set_default(&self, on: bool) {
+        (self.post)(Request::Default(on));
+    }
+
+    /// Sends SkyEQ's sound to the output `id` (an [`OutputChoice::id`]), as
+    /// picking it in the system's settings does. Nothing happens for an
+    /// output that cannot be picked.
+    pub fn choose(&self, id: &str) {
+        (self.post)(Request::Choose(id.to_owned()));
+    }
+
+    /// Asks the loop to end the system-wide sound and stop.
+    pub fn quit(&self) {
+        (self.post)(Request::Quit);
+    }
+
+    /// Reports since the last call, oldest first.
+    #[must_use]
+    pub fn reports(&self) -> Vec<Report> {
+        self.reports.try_iter().collect()
+    }
+
+    /// Dropouts SkyEQ caused so far.
+    #[must_use]
+    pub fn gaps(&self) -> u32 {
+        self.gaps.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::sync::mpsc;
+
+    #[test]
+    fn a_link_posts_requests_and_reads_reports_and_gaps() {
+        let posted = Arc::new(Mutex::new(Vec::new()));
+        let (tx, rx) = mpsc::channel();
+        let gaps = Arc::new(AtomicU32::new(0));
+        let link = Link::new(
+            {
+                let posted = Arc::clone(&posted);
+                move |r| posted.lock().unwrap().push(r)
+            },
+            rx,
+            Arc::clone(&gaps),
+        );
+        link.set_default(true);
+        link.choose("speakers");
+        link.quit();
+        assert_eq!(
+            *posted.lock().unwrap(),
+            [
+                Request::Default(true),
+                Request::Choose("speakers".to_owned()),
+                Request::Quit
+            ]
+        );
+        tx.send(Report::Default(true)).unwrap();
+        tx.send(Report::Rate(44_100)).unwrap();
+        assert_eq!(
+            link.reports(),
+            [Report::Default(true), Report::Rate(44_100)]
+        );
+        assert_eq!(link.reports(), []);
+        gaps.store(3, Ordering::Relaxed);
+        assert_eq!(link.gaps(), 3);
+    }
 }
