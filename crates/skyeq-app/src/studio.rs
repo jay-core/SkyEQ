@@ -1,0 +1,420 @@
+//! The session wired to the engine (card R-1).
+//!
+//! ```text
+//! command ─→ plan (checked, nothing changed) ─→ render ─→ commit + snapshot
+//! ```
+//!
+//! A command is committed only after its sound has rendered, so the state
+//! you see and the sound you hear never disagree: if either step refuses,
+//! nothing changes. The UI hands each returned snapshot to the audio thread.
+
+use std::time::SystemTime;
+
+use skyeq_core::filter::{BandSpec, FilterKind};
+use skyeq_core::params::{Draft, ParamSnapshot, Transition};
+use skyeq_core::units::{Decibels, SampleRate, Unit};
+use skyeq_engine::device::DeviceProfile;
+use skyeq_engine::layout::Bands;
+use skyeq_engine::preset::Curve;
+use skyeq_engine::render::{Job, Render, RenderError, Renderer};
+use skyeq_engine::solver::{GraphicSolver, Solution};
+
+use crate::command::{Command, CommandError, Editor};
+use crate::log::EntryId;
+use crate::session::{Apply, Navigate, Session};
+use crate::state::{State, ViewAction};
+use crate::view::{EqPanelModel, LiveInputs, Project};
+
+/// Why a command did not take effect. Nothing changed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StudioError {
+    /// The session refused it.
+    Command(CommandError),
+    /// Its sound could not be rendered.
+    Render(RenderError),
+}
+
+/// A session, a renderer, the output device's profile and the stream rate.
+#[derive(Debug)]
+pub struct Studio<S: GraphicSolver> {
+    /// The session.
+    session: Session,
+    /// The renderer.
+    renderer: Renderer<S>,
+    /// The device playing.
+    device: DeviceProfile,
+    /// The stream rate.
+    rate: SampleRate,
+    /// The latest render's solution.
+    solution: Option<Solution>,
+}
+
+impl<S: GraphicSolver> Studio<S> {
+    /// A studio at `start`, rendering with `solver` for `device` at `rate`.
+    /// Call [`Self::snapshot`] once to get the first sound.
+    pub fn new(start: State, solver: S, device: DeviceProfile, rate: SampleRate) -> Self {
+        Self {
+            session: Session::new(start),
+            renderer: Renderer::new(solver),
+            device,
+            rate,
+            solution: None,
+        }
+    }
+
+    /// The output device changed (card R-3): its profile sets Protect from
+    /// the next render on. Call [`Self::snapshot`] to hear it at once.
+    pub fn set_device(&mut self, device: DeviceProfile) {
+        self.device = device;
+    }
+
+    /// Renders the current state: the first sound, or the same sound at a
+    /// new stream `rate`.
+    ///
+    /// # Errors
+    /// [`RenderError`]; the previous sound and rate stay.
+    pub fn snapshot<const N: usize>(
+        &mut self,
+        rate: SampleRate,
+        transition: Transition,
+    ) -> Result<ParamSnapshot<N>, RenderError> {
+        let state = self.session.state.clone();
+        let (solution, snapshot) = self.render(&state, rate, transition)?;
+        self.rate = rate;
+        self.solution = Some(solution);
+        Ok(snapshot)
+    }
+
+    /// Applies `command` and returns what the audio thread plays now.
+    ///
+    /// # Errors
+    /// [`StudioError`]; state, log and sound are unchanged.
+    pub fn command<const N: usize>(
+        &mut self,
+        command: Command,
+        at: SystemTime,
+    ) -> Result<(EntryId, ParamSnapshot<N>), StudioError> {
+        let command = self.exact::<N>(command);
+        let plan = self.session.plan(command).map_err(StudioError::Command)?;
+        let transition = plan.command.transition();
+        let (solution, snapshot) = self
+            .render(&plan.after, self.rate, transition)
+            .map_err(StudioError::Render)?;
+        let id = self.session.commit(plan, at);
+        self.solution = Some(solution);
+        Ok((id, snapshot))
+    }
+
+    /// `command`, or for a graphic curve entering Parametric, the bells the
+    /// solver gives its bands (the same sound, now as filters you can move).
+    /// They are solved for the curve alone: the device's correction stays
+    /// the device's, added once by every render.
+    fn exact<const N: usize>(&mut self, command: Command) -> Command {
+        let state = Apply::state(&self.session).clone();
+        let (Command::SetEditor(Editor::Parametric), Curve::Points(_), Some(layout)) =
+            (&command, &state.sound.curve, state.editor.layout())
+        else {
+            return command;
+        };
+        let alone = DeviceProfile {
+            correction: None,
+            ..self.device.clone()
+        };
+        let Ok((s, _)) = Self::render_on::<N>(
+            &mut self.renderer,
+            &alone,
+            &state,
+            self.rate,
+            Transition::Crossfade,
+        ) else {
+            return command;
+        };
+        let bells = (0..layout.count())
+            .filter_map(|i| layout.band(i))
+            .zip(s.gains.iter().zip(&s.widths))
+            .filter(|(_, (gain, _))| gain.get().abs() > 0.0)
+            .map(|(b, (&gain, &q))| BandSpec {
+                kind: FilterKind::Bell,
+                freq: b.center,
+                gain,
+                q,
+            })
+            .collect();
+        Command::ToParametric(bells)
+    }
+
+    /// The session.
+    pub const fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// Changes what the UI looks at (selection, …). Never changes the sound.
+    pub fn view(&mut self, action: ViewAction) {
+        self.session.view(action);
+    }
+
+    /// Starts a drag: its band edits become one log line.
+    pub const fn begin_gesture(&mut self) {
+        self.session.begin_gesture();
+    }
+
+    /// Ends the drag.
+    pub const fn end_gesture(&mut self) {
+        self.session.end_gesture();
+    }
+
+    /// The stream rate rendered for.
+    pub const fn rate(&self) -> SampleRate {
+        self.rate
+    }
+
+    /// Most total boost this device allows (Protect's boost ceiling).
+    pub const fn max_boost(&self) -> Decibels {
+        self.device.max_boost
+    }
+
+    /// The device playing.
+    #[must_use]
+    pub const fn device(&self) -> &DeviceProfile {
+        &self.device
+    }
+
+    /// The EQ panel's model.
+    #[must_use]
+    pub fn panel(&self) -> EqPanelModel {
+        let live = LiveInputs {
+            solution: self.solution.clone(),
+            ..LiveInputs::default()
+        };
+        self.session.project(&live)
+    }
+
+    /// `state`'s sound: the curve rendered on its editor's layout, or unity
+    /// when bypassed (Protect stays on either way).
+    fn render<const N: usize>(
+        &mut self,
+        state: &State,
+        rate: SampleRate,
+        transition: Transition,
+    ) -> Result<(Solution, ParamSnapshot<N>), RenderError> {
+        Self::render_on::<N>(&mut self.renderer, &self.device, state, rate, transition)
+    }
+
+    /// As [`Self::render`], for `device`.
+    fn render_on<const N: usize>(
+        renderer: &mut Renderer<S>,
+        device: &DeviceProfile,
+        state: &State,
+        rate: SampleRate,
+        transition: Transition,
+    ) -> Result<(Solution, ParamSnapshot<N>), RenderError> {
+        let preset = state
+            .sound
+            .to_preset(state.sound.preset.as_deref().unwrap_or_default());
+        let job = Job {
+            preset: &preset,
+            how: state.editor.realization(),
+            device,
+            rate,
+            transition,
+        };
+        let out = renderer.render::<N>(&job)?;
+        let snapshot = if state.bypass {
+            let draft = Draft {
+                bypass: true,
+                transition,
+                ..Draft::<N>::FLAT
+            };
+            renderer.stamp(&draft, device, rate)?
+        } else {
+            out.snapshot
+        };
+        Ok((out.solution, snapshot))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skyeq_core::params::Seal;
+    use skyeq_engine::device::{ClassDefaults, DeviceClass};
+    use skyeq_engine::layout::Layout;
+    use skyeq_engine::solver::Naive;
+
+    const T: SystemTime = SystemTime::UNIX_EPOCH;
+
+    fn studio() -> Studio<Naive> {
+        let device = DeviceProfile::defaults(DeviceClass::Unknown, "test");
+        Studio::new(State::start(), Naive, device, SampleRate::Hz48000)
+    }
+
+    #[test]
+    fn a_command_renders_then_commits() {
+        let mut s = studio();
+        let first: ParamSnapshot<31> = s
+            .snapshot(SampleRate::Hz48000, Transition::Crossfade)
+            .unwrap();
+        let gain = Decibels::try_new(6.0).unwrap();
+        let (_, next) = s
+            .command::<31>(Command::SetGain { band: 17, gain }, T)
+            .unwrap();
+        assert!(next.generation() > first.generation());
+        let panel = s.panel();
+        assert_eq!(panel.bands.len(), 31);
+        let peak = panel.achieved.iter().copied().fold(f64::MIN, f64::max);
+        assert!(
+            (peak - 6.0).abs() < 0.5,
+            "the drawn curve is the rendered one: {peak:.2} dB"
+        );
+    }
+
+    #[test]
+    fn a_simulation_plays_its_layers_until_flattened_or_bypassed() {
+        let laptop = DeviceProfile::defaults(DeviceClass::LaptopSpeakers, "laptop");
+        let mut s = Studio::new(State::start(), Naive, laptop, SampleRate::Hz48000);
+        let club = skyeq_engine::builtin::simulations()
+            .into_iter()
+            .find(|p| p.name == "Club Sound System")
+            .unwrap();
+        let (_, played) = s
+            .command::<31>(Command::ApplyPreset(Box::new(club)), T)
+            .unwrap();
+        assert!(!played.layers().is_off(), "the club's layers play");
+        let gain = Decibels::try_new(2.0).unwrap();
+        let (_, edited) = s
+            .command::<31>(Command::SetGain { band: 10, gain }, T)
+            .unwrap();
+        assert_eq!(edited.layers(), played.layers(), "an edit keeps them");
+        let (_, bypassed) = s.command::<31>(Command::Bypass(true), T).unwrap();
+        assert!(bypassed.layers().is_off(), "bypass passes them by");
+        s.command::<31>(Command::Bypass(false), T).unwrap();
+        let (_, flat) = s.command::<31>(Command::Flatten, T).unwrap();
+        assert!(flat.layers().is_off(), "flat is no change at all");
+        let (_, back) = s.command::<31>(Command::Undo, T).unwrap();
+        assert_eq!(back.layers(), played.layers(), "undo brings them back");
+    }
+
+    #[test]
+    fn entering_parametric_leaves_the_correction_to_the_device() {
+        let mut device = DeviceProfile::defaults(DeviceClass::Unknown, "test");
+        let dip = BandSpec {
+            kind: FilterKind::Bell,
+            freq: skyeq_core::units::Hertz::try_new(2_000.0).unwrap(),
+            gain: Decibels::try_new(4.0).unwrap(),
+            q: skyeq_core::units::Q::try_new(1.0).unwrap(),
+        };
+        device.correction = Some(Curve::Parametric(vec![dip]));
+        let mut s = Studio::new(State::start(), Naive, device, SampleRate::Hz48000);
+        s.snapshot::<31>(SampleRate::Hz48000, Transition::Crossfade)
+            .unwrap();
+        s.command::<31>(Command::SetEditor(Editor::Parametric), T)
+            .unwrap();
+        let state = Apply::state(s.session());
+        assert_eq!(state.sound.curve, Curve::Parametric(Vec::new()));
+        assert_eq!(
+            s.solution.as_ref().map(|x| x.gains.len()),
+            Some(1),
+            "the correction plays once"
+        );
+    }
+
+    #[test]
+    fn nothing_changes_when_the_sound_cannot_render() {
+        let mut s = studio();
+        let before = s.session().clone();
+        let gain = Decibels::try_new(3.0).unwrap();
+        // 31 bands do not fit a 12-section chain.
+        let refused = s.command::<12>(Command::SetGain { band: 0, gain }, T);
+        assert!(matches!(
+            refused,
+            Err(StudioError::Render(RenderError::TooManyBands { .. }))
+        ));
+        assert_eq!(s.session(), &before);
+    }
+
+    #[test]
+    fn a_graphic_curve_enters_parametric_with_the_same_sound() {
+        let mut s = studio();
+        s.snapshot::<31>(SampleRate::Hz48000, Transition::Crossfade)
+            .unwrap();
+        for (band, db) in [(3, 6.0), (12, -4.0), (17, 3.0), (28, 5.0)] {
+            let gain = Decibels::try_new(db).unwrap();
+            s.command::<31>(Command::SetGain { band, gain }, T).unwrap();
+        }
+        let graphic = s.panel().achieved;
+        let solved = s.solution.clone().unwrap();
+        s.command::<31>(Command::SetEditor(Editor::Parametric), T)
+            .unwrap();
+        let state = Apply::state(s.session());
+        assert_eq!(state.editor, Editor::Parametric);
+        let Curve::Parametric(filters) = &state.sound.curve else {
+            panic!("Parametric holds filters");
+        };
+        let layout = Layout::Bands31;
+        let played: Vec<(f64, f64, f64)> = (0..layout.count())
+            .filter_map(|i| layout.band(i))
+            .zip(solved.gains.iter().zip(&solved.widths))
+            .filter(|(_, (gain, _))| gain.get() != 0.0)
+            .map(|(b, (gain, q))| (b.center.get(), gain.get(), q.get()))
+            .collect();
+        let kept: Vec<(f64, f64, f64)> = filters
+            .iter()
+            .map(|f| (f.freq.get(), f.gain.get(), f.q.get()))
+            .collect();
+        assert_eq!(kept, played, "the same bells, so the same sound");
+        let parametric = s.panel().achieved;
+        let worst = graphic
+            .iter()
+            .zip(&parametric)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        assert!(worst < 1e-6, "the drawn curve moved by {worst:e} dB");
+    }
+
+    /// Card R-4's exit number: after an edit, every model the window reads
+    /// takes under 2 ms (31 bands, a log of 1 500 lines). The render (the
+    /// solver, card P1-6's own 16 ms target) is timed and printed beside it.
+    /// Run with `--release --ignored`; a debug build is many times slower.
+    #[test]
+    #[ignore = "a timing: run in a release build"]
+    fn the_window_side_takes_under_2_ms_an_edit() {
+        use skyeq_engine::solver::MinimaxAdaptive;
+        let device = DeviceProfile::defaults(DeviceClass::Unknown, "test");
+        let mut s = Studio::new(State::start(), MinimaxAdaptive, device, SampleRate::Hz48000);
+        let edit = |i: u32| Command::SetGain {
+            band: usize::try_from((i * 7) % 31).unwrap(),
+            gain: Decibels::try_new(f64::from((i * 13) % 25) - 12.0).unwrap(),
+        };
+        for i in 0..1_000 {
+            s.command::<31>(edit(i), T).unwrap();
+        }
+        let ms = |start: std::time::Instant| start.elapsed().as_secs_f64() * 1_000.0;
+        let mut parts: Vec<[f64; 3]> = (1_000..1_500)
+            .map(|i| {
+                let start = std::time::Instant::now();
+                s.command::<31>(edit(i), T).unwrap();
+                let render = ms(start);
+                let start = std::time::Instant::now();
+                std::hint::black_box(s.panel());
+                let panel = ms(start);
+                let start = std::time::Instant::now();
+                std::hint::black_box(s.session().window());
+                [render, panel, ms(start)]
+            })
+            .collect();
+        let mut column = |k: usize| {
+            parts.sort_by(|a, b| a[k].total_cmp(&b[k]));
+            (parts[250][k], parts[495][k])
+        };
+        let (render, panel, window) = (column(0), column(1), column(2));
+        println!(
+            "ms, median / 99th percentile: render {:.3} / {:.3}, panel model {:.3} / {:.3}, window model {:.3} / {:.3}",
+            render.0, render.1, panel.0, panel.1, window.0, window.1
+        );
+        assert!(
+            panel.1 + window.1 < 2.0,
+            "the models take {:.3} ms",
+            panel.1 + window.1
+        );
+    }
+}

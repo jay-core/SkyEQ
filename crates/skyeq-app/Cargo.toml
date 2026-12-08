@@ -1,0 +1,19 @@
+[package]
+name = "skyeq-app"
+description = "SkyEQ app layer: commands, session, undo and activity log, view-models. No Qt."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+skyeq-rt.workspace = true
+skyeq-core.workspace = true
+skyeq-engine.workspace = true
+skyeq-backend-api.workspace = true
+# The settings file (card R-3); already used by skyeq-engine.
+toml.workspace = true
+
+[lints]
+workspace = true

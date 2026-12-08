@@ -1,0 +1,11 @@
+[package]
+name = "skyeq-rt"
+description = "Real-time primitives for the SkyEQ audio thread: denormal guard, latest-value cell, SPSC ring."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

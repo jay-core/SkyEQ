@@ -1,0 +1,4 @@
+/target/
+/compile_commands.json
+/crates/skyeq-qt/.qmlls.ini
+.DS_Store

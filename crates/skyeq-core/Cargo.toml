@@ -1,0 +1,15 @@
+[package]
+name = "skyeq-core"
+description = "SkyEQ DSP: units, filters, cascade, smoothing, crossfade, Protect. no_std, no alloc."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+skyeq-rt.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

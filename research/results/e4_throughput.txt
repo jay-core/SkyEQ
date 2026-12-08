@@ -1,0 +1,19 @@
+Throughput, stereo, f64, white noise, 20 s of audio per row:
+12-band TDF2                                    97.36 ns/frame    0.467% of a core @48k    1.869% @192k
+12-band SVF                                    116.91 ns/frame    0.561% of a core @48k    2.245% @192k
+31-band TDF2                                   227.31 ns/frame    1.091% of a core @48k    4.364% @192k
+31-band SVF                                    297.17 ns/frame    1.426% of a core @48k    5.706% @192k
+
+Denormal cost, 31-band SVF, impulse then 20 s of silence:
+  (subnormal output samples in last block: 0 of 1024)
+FTZ/DAZ off (default CPU state)                298.51 ns/frame    1.433% of a core @48k    5.731% @192k
+  (subnormal output samples in last block: 0 of 1024)
+FTZ/DAZ on                                     295.58 ns/frame    1.419% of a core @48k    5.675% @192k
+slowdown without FTZ/DAZ: 1.0x
+
+Denormal cost, 31-band SVF, 20 s of subnormal-level noise (forced case):
+  (subnormal output samples in last block: 1024 of 1024)
+FTZ/DAZ off (default CPU state)               8358.67 ns/frame   40.122% of a core @48k   160.486% @192k
+  (subnormal output samples in last block: 0 of 1024)
+FTZ/DAZ on                                     294.63 ns/frame    1.414% of a core @48k    5.657% @192k
+slowdown without FTZ/DAZ: 28.4x

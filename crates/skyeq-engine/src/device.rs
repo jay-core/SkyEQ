@@ -1,0 +1,134 @@
+//! Device profiles (concept cards P1-5, P1-7).
+//!
+//! What one output device can safely take. Protect's settings come **only**
+//! from here, through [`ToProtect`], which bounds every value (D11: keep the
+//! device healthy).
+
+use skyeq_core::protect::{
+    Configure, ProtectSettings, UNKNOWN_LONG_TERM_LEVEL, UNKNOWN_LONG_TERM_WINDOW,
+    UNKNOWN_MAX_BOOST,
+};
+use skyeq_core::units::{Dbfs, Decibels, Hertz, Seconds, UnitError};
+
+use crate::preset::Curve;
+
+/// Broad device classes, each with safe defaults when nothing more is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DeviceClass {
+    /// Built-in laptop or tablet speakers (small drivers: floor ~150 Hz,
+    /// +6 dB maximum boost).
+    LaptopSpeakers,
+    /// Over-ear or on-ear headphones.
+    Headphones,
+    /// In-ear headphones.
+    Earbuds,
+    /// Desktop or bookshelf speakers.
+    Speakers,
+    /// Sound bar or TV.
+    SoundBar,
+    /// Not known.
+    Unknown,
+}
+
+impl DeviceClass {
+    /// The lowest frequency a typical device of this class plays, in Hz, or
+    /// `None` if it plays the whole bass (headphones) or is not known.
+    ///
+    /// Used only to place virtual bass (card R-6), which adds harmonics and
+    /// removes nothing. Protect's floor guard, which does remove sound, waits
+    /// for the device's own measurement (P1-7).
+    #[must_use]
+    pub const fn typical_floor(self) -> Option<f64> {
+        match self {
+            Self::LaptopSpeakers => Some(150.0),
+            Self::SoundBar => Some(80.0),
+            Self::Speakers => Some(50.0),
+            Self::Headphones | Self::Earbuds | Self::Unknown => None,
+        }
+    }
+
+    /// True for headphones and earbuds, where the stereo layer becomes
+    /// crossfeed.
+    #[must_use]
+    pub const fn on_the_ears(self) -> bool {
+        matches!(self, Self::Headphones | Self::Earbuds)
+    }
+}
+
+/// One device's profile.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceProfile {
+    /// Display name.
+    pub name: String,
+    /// Class.
+    pub class: DeviceClass,
+    /// Lowest frequency the device plays; `None` = no floor guard.
+    pub floor: Option<Hertz>,
+    /// Most total boost allowed.
+    pub max_boost: Decibels,
+    /// Long-term guard level.
+    pub long_term_level: Dbfs,
+    /// Long-term guard window.
+    pub long_term_window: Seconds,
+    /// Measured correction for this device, applied before the preset.
+    pub correction: Option<Curve>,
+}
+
+/// Turning a profile into Protect's settings.
+pub trait ToProtect {
+    /// The bounded settings.
+    ///
+    /// # Errors
+    /// [`UnitError::OutOfRange`] if a value is outside Protect's bounds
+    /// (see `skyeq_core::protect`).
+    fn protect(&self) -> Result<ProtectSettings, UnitError>;
+}
+
+/// The safe defaults for a class.
+pub trait ClassDefaults {
+    /// A profile with this class's defaults and no correction.
+    fn defaults(class: DeviceClass, name: &str) -> DeviceProfile;
+}
+
+impl ToProtect for DeviceProfile {
+    fn protect(&self) -> Result<ProtectSettings, UnitError> {
+        ProtectSettings::try_new(
+            self.floor,
+            self.max_boost,
+            self.long_term_level,
+            self.long_term_window,
+        )
+    }
+}
+
+impl ClassDefaults for DeviceProfile {
+    /// Every class gets the unknown device's values for now (no floor,
+    /// +6 dB, −10 dBFS over 60 s): the safest settings that still let every
+    /// device play. Class-specific values arrive with the device database
+    /// (phase P4), each with its own measurement.
+    fn defaults(class: DeviceClass, name: &str) -> DeviceProfile {
+        DeviceProfile {
+            name: name.to_owned(),
+            class,
+            floor: None,
+            max_boost: UNKNOWN_MAX_BOOST,
+            long_term_level: UNKNOWN_LONG_TERM_LEVEL,
+            long_term_window: UNKNOWN_LONG_TERM_WINDOW,
+            correction: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skyeq_core::units::Unit;
+
+    #[test]
+    fn defaults_are_valid_and_out_of_range_values_are_refused() {
+        let mut p = DeviceProfile::defaults(DeviceClass::Unknown, "test");
+        assert_eq!(p.protect(), Ok(ProtectSettings::unknown_device()));
+        p.max_boost = Decibels::try_new(20.0).unwrap();
+        assert!(p.protect().is_err());
+    }
+}

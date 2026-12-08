@@ -1,0 +1,23 @@
+[package]
+name = "skyeq-backend-pipewire"
+description = "SkyEQ on Linux: Listen's PipeWire playback stream (card R-1) and the system-wide sink that follows the default output (card R-3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# PipeWire's Rust binding (card R-1; fetched on your OK, D26). Pinned in Cargo.lock.
+# "v0_3_49": the frames each buffer requests (this PC runs PipeWire 1.0.5).
+pipewire = { version = "0.10.1", features = ["v0_3_49"] }
+# The kinds of output a device can be (card P1-8).
+skyeq-backend-api.workspace = true
+
+[dev-dependencies]
+skyeq-app.workspace = true
+skyeq-core.workspace = true
+skyeq-engine.workspace = true
+
+[lints]
+workspace = true

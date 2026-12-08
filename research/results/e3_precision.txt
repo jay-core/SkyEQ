@@ -1,0 +1,15 @@
+Part A - response error at f0 caused by float32 coefficients
+     fs    f0  err dB (f32 coeffs)  err dB (f64 coeffs)
+  48000    20               0.0015             2.30e-12
+  48000  1000               0.0000             1.88e-13
+  96000    20               0.2004             3.49e-12
+  96000  1000               0.0000             9.77e-14
+ 192000    20               0.2010             2.17e-11
+ 192000  1000               0.0001             1.56e-13
+
+Part B - error vs 80-bit reference, bell 25 Hz +12 dB at 96000 Hz
+structure             float32 err dB  float64 err dB
+Direct Form I                  -46.4          -223.8
+Direct Form II                 -30.1          -204.8
+Transposed DF II               -45.8          -225.3
+SVF (trapezoidal)              -93.0          -287.3
