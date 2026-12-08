@@ -52,14 +52,15 @@ exists and is approved.
 | **P3 Solver + presets** | C5 solver(s) behind one trait, TOML presets, import/export, built-in presets | ≤ 1.0 dB on smooth curves @48k, ≤ 0.5 dB @96k; golden-file hashes stable | this Linux PC |
 | **P4 Linux system-wide** | PipeWire virtual sink, device profiles, CLI | 24 h soak with zero xruns; crash falls back to hardware sink | this Linux PC |
 | **P5 UI (Linux first)** | Complete the UI (the Qt binding itself arrives in P2, card R-1): Qt Quick + Rust (`skyeq-qt`, CXX-Qt) over `skyeq-app`: the five editors, menu, readout, status bar, analyzer, A/B (cards UI-1 … UI-3); menu-bar / tray icon if card UI-4 is approved | usability checklist; UI never blocks audio | this Linux PC |
-| **P6 macOS** | HAL virtual output (M2) + the same Qt Quick app; spike on process taps | soak test; device switching; build from GitHub, signed for local use (not notarised: D27, nothing is published) | **needs a Mac + Xcode** |
+| **P6 macOS** | HAL virtual output (M2) + the same Qt Quick app; spike on process taps | soak test; device switching; build from GitHub, signed for local use (not notarised: D27, nothing is published) | **needs a Mac** with Apple's command-line tools, Qt and Rust; no Xcode (D37) |
 | **P7 Windows** | APO shell + self-healing installer + UI | soak test on 24H2/25H2; repair after driver update | **needs Windows 11 PC**; a code-signing certificate only removes the "unknown publisher" warning (D27); whether the audio engine loads an unsigned APO is checked first in P7 |
-| **P8 iOS 27** | In-app player (I2) with a free Apple ID on your own iPhone; Media Device Extension (I1, system-wide) only if the account below is ever available | player: 48 kHz path bit-identical to desktop at 48 kHz | **needs a Mac + Xcode**. I1 needs a paid Apple Developer account and Apple granting the media-device capability (D27) |
+| **P8 iOS 27** (**set aside, D35**) | In-app player (I2) with a free Apple ID on your own iPhone; Media Device Extension (I1, system-wide) only if the account below is ever available | player: 48 kHz path bit-identical to desktop at 48 kHz | **needs a Mac + Xcode**. I1 needs a paid Apple Developer account and Apple granting the media-device capability (D27) |
 | **P9 Simulation + measurement** | virtual bass, space, crossfeed/XTC, sweep measurement, phone-as-mic | blind A/B panels; measurement repeatability ±0.5 dB | all |
 
 ## 3. What you will need to provide later
 
-1. A Mac with Xcode for P6 and P8. Apple software cannot be built on Linux.
+1. A Mac for P6, with Apple's command-line tools, Qt and Rust; no Xcode (D37). Apple
+   software cannot be built on Linux.
 2. For system-wide EQ on iPhone only (I1): a paid Apple Developer account and Apple's
    media-device capability. Not needed for the in-app player on your own iPhone, which a
    free Apple ID can sign (D27).
