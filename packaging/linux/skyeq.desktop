@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SkyEQ
+GenericName=Equalizer
+Comment=System-wide equalizer
+Exec=skyeq
+Icon=skyeq
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+StartupWMClass=skyeq

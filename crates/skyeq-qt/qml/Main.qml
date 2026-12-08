@@ -60,7 +60,9 @@ Window {
     Labs.SystemTrayIcon {
         id: tray
         visible: EqPanel.showIcon && !win.shooting
-        icon.source: "qrc:/qt/qml/SkyEQ/App/icons/tray-" + EqPanel.trayState + ".svg"
+        icon.source: Qt.platform.os === "windows"
+            ? "qrc:/qt/qml/SkyEQ/App/icons/win/tray-" + EqPanel.trayState + ".ico"
+            : "qrc:/qt/qml/SkyEQ/App/icons/tray-" + EqPanel.trayState + ".svg"
         icon.mask: true
         tooltip: EqPanel.tooltip
         menu: Labs.Menu {

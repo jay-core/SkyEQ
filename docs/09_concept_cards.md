@@ -1703,6 +1703,40 @@ Windows builds in `tools/check.sh` → hand-over (changelog).
 4. the window built and opened on the Mac; `tools/check.sh`'s Mac mode;
 5. CI: the window on Windows; hand-over.
 
+## R-11 · The app icon and the tray glyph, per system
+
+**1. Concept.** Your two drawings (`art/SkyEQ.png`, `art/SkyEQ_tray.png`, both 1240
+square) become every icon SkyEQ shows. The colour drawing is the app icon on all three
+systems and the Windows tray icon; the plate with the sliders cut out is the macOS menu
+bar icon and the Linux tray icon. One script, `tools/icons/make_icons.swift`, makes
+all of them on the Mac with Apple's command-line tools only (D37).
+
+**2. Why.** Each system has its own outline and sizes, and an icon made to another
+system's rules looks foreign or, on macOS 26 and later, is shrunk onto a grey tile.
+
+**3. Reliable and predictable.** The drawings are flat rectangles; the script rebuilds
+them from their measured geometry, which reproduces `art/SkyEQ.png` with no pixel
+changed. It draws at exactly twice the size, where every edge is on a whole pixel, and
+reduces by area averaging, so no size has seams. Two slips are corrected and nothing
+else: the right handle moves 4 units left onto its track, and the drawing moves 33.5
+units down, so the sliders sit in the middle both ways (the background moves with them,
+because its edges line up with the tracks).
+
+**4. Per system.**
+
+| | App icon | Tray |
+|---|---|---|
+| macOS | 824 of 1024, 100 margins, the corner curve measured from macOS 27.0.1's own icons; nothing outside it, the system adds its shadow. `packaging/macos/SkyEQ.icns` (16 to 512, @1x and @2x, by `iconutil`), in `SkyEQ.app` by `tools/bundle-macos.sh`. Checked: macOS draws it full size, not on the grey tile | template image: 16 pt plate on the 22 pt bar (this Mac's bar is 22 pt), `icon.mask` |
+| Windows | 42 of 48 with 3 margins (whole pixels at every size) and 2-of-48 corners, transparent outside (Microsoft's grid). `packaging/windows/skyeq.ico`, 16 to 256; `build.rs` links it into `skyeq.exe` as `IDI_ICON1`, which Qt's windows use | the app icon, 16 to 64: on; at 35 %: bypassed; with a red dot: fault |
+| Linux | the macOS outline for now: GNOME asks for its template's square, which could not be read here. hicolor PNGs 16 to 512, symbolic SVG (the tray glyph), `packaging/linux/skyeq.desktop` | 22 px SVG, white, 16 px plate, as before |
+
+**5. Choices taken (D40: "Do it").** The two slips corrected; the rims (32 by 36) and
+the two dark greys left as drawn; tray states as above; the plate's corners square, as
+drawn.
+
+**6. Open.** The Linux outline, once GNOME's template is read; whether the smallest sizes
+(16 to 24) want a simpler drawing.
+
 ## Approval log
 
 | Card | Status | Date |
@@ -1733,3 +1767,4 @@ Windows builds in `tools/check.sh` → hand-over (changelog).
 | R-8 Measurement, part two: correction and the loopback self-test | **Self-approved** (D34), for your review; built 2026-12-08 | 2026-12-08 |
 | R-9 Measurement, part three: the microphone and the Measure screen | **Self-approved** (D34), for your review; built 2026-12-08 | 2026-12-08 |
 | R-10 macOS, part one: one result on every system, and the window on the Mac | **Approved** (D38) | 2026-12-08 |
+| R-11 The app icon and the tray glyph, per system | **Approved** (D40) | 2026-12-08 |

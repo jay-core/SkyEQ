@@ -72,7 +72,7 @@ jobs:
         run: tools/check.sh
 
   windows:
-    name: Windows · tests and C ABI
+    name: Windows · tests, C ABI and the window
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -103,6 +103,7 @@ jobs:
         run: cargo test --workspace --exclude skyeq-qt --exclude skyeq-backend-pipewire --no-fail-fast
 
       - name: C ABI from C (include/skyeq.h, card R-5)
+        if: ${{ !cancelled() }}
         run: |
           touch crates/skyeq-ffi/src/lib.rs
           native=$(cargo rustc -p skyeq-ffi --lib --crate-type staticlib -- --print native-static-libs 2>&1 \
@@ -115,3 +116,31 @@ jobs:
           clang -std=c11 -Wall -Wextra -Werror -D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll \
             -Iinclude crates/skyeq-ffi/tests/c/abi.c target/debug/skyeq_ffi.lib "${libs[@]}" -o abi.exe
           ./abi.exe
+
+      - name: Qt cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v6
+        with:
+          path: C:/Qt
+          key: qt-windows-${{ env.QT_VERSION }}
+
+      - name: Qt ${{ env.QT_VERSION }} (MSVC)
+        if: ${{ !cancelled() }}
+        run: |
+          if [ ! -d "C:/Qt/$QT_VERSION/msvc2022_64" ]; then
+            pipx run aqtinstall install-qt windows desktop "$QT_VERSION" win64_msvc2022_64 -O "C:/Qt"
+          fi
+          qt="C:/Qt/$QT_VERSION/msvc2022_64"
+          echo "QMAKE=$qt/bin/qmake6.exe" >> "$GITHUB_ENV"
+          echo "$qt/bin" >> "$GITHUB_PATH"
+
+      - name: The window on Windows (cards R-10, R-11)
+        if: ${{ !cancelled() }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          cargo clippy -p skyeq-qt --all-targets -- -D warnings
+          cargo test -p skyeq-qt --no-fail-fast
+          cargo build -p skyeq-qt
+          llvm-readobj --coff-resources target/debug/skyeq.exe | grep -q IDI_ICON1
+          echo "skyeq.exe carries the app icon (IDI_ICON1)"
