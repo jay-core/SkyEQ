@@ -19,7 +19,7 @@ mod router;
 #[cfg(test)]
 mod tests;
 
-pub use graph::OutputInfo;
+pub use skyeq_backend_api::host::{OutputInfo, Report};
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -88,17 +88,6 @@ impl Config {
             metadata: DEFAULT_METADATA.to_owned(),
         }
     }
-}
-
-/// What the system-wide sound tells the window.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Report {
-    /// Where SkyEQ's sound goes now; `None` while it goes nowhere.
-    Output(Option<OutputInfo>),
-    /// Whether SkyEQ is the default output now.
-    Default(bool),
-    /// SkyEQ stopped asking to be the default, for this reason.
-    GaveUp(String),
 }
 
 /// What the window asks of the loop.

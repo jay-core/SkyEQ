@@ -99,23 +99,12 @@ impl Drop for Playback {
     }
 }
 
-/// Where a playback stream plays, if not to the default output.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Target {
-    /// The output's `node.name`.
-    pub name: String,
-    /// Never play anywhere else: if the output is missing or goes away,
-    /// PipeWire ends the stream instead of moving it to the default output.
-    /// Tests use this, so a test signal can never reach your speakers.
-    pub only: bool,
-    /// Plays at exactly its own level: any volume or mute set on the stream,
-    /// such as one `WirePlumber` restores from its memory, is put back to
-    /// unity at once. Such a stream has no media role, because `WirePlumber`
-    /// remembers volumes per role: holding a "Music" stream at unity would
-    /// change the volume it remembers for every music app. Tests use this,
-    /// so a volume you set for other apps never changes their signal.
-    pub unity: bool,
-}
+/// Where a stream plays and what a capture records, shared with every
+/// system (card R-10). Here a [`Target`]'s name is the output's
+/// `node.name`. A stream held at unity has no media role, because
+/// `WirePlumber` remembers volumes per role: holding a "Music" stream at
+/// unity would change the volume it remembers for every music app.
+pub use skyeq_backend_api::host::{Source, Target};
 
 /// Starts a stereo `f32` playback stream at `rate` Hz, shown in the system
 /// as `name`, to `target` (or the default output). PipeWire calls `fill` on
@@ -153,18 +142,6 @@ impl Recording {
     pub fn stop(self) {
         self.0.stop();
     }
-}
-
-/// What a capture stream records.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Source {
-    /// The system's default input.
-    DefaultInput,
-    /// The input (a microphone) with this `node.name`.
-    Input(Target),
-    /// What plays on the output with this `node.name`: its monitor. Needs no
-    /// microphone.
-    Monitor(Target),
 }
 
 /// Starts a stereo `f32` capture stream at `rate` Hz, shown in the system as
