@@ -1,7 +1,10 @@
 # SkyEQ
 
-A precise, predictable, system-wide 12- and 31-band equalizer for Linux, Windows, macOS and
-iOS, with saved presets, built-in presets and sound-system simulations.
+A precise, predictable, system-wide 12- and 31-band equalizer for Linux, Windows and macOS,
+with saved presets, built-in presets and sound-system simulations. (iOS is set aside: D35.)
+
+Every push and pull request runs the checks on Linux and Windows
+([GitHub Actions](.github/workflows/ci.yml)); macOS is checked on the Mac.
 
 **Status (2026-12-07):** Phase 0 research and Phase 1 declarations complete and approved.
 P2 core DSP done (filters, crossfade, Protect, live processor). **App version 0.4 runs:**

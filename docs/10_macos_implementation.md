@@ -43,7 +43,8 @@ SkyEQ app: one IOProc on a private aggregate device
 
 ## 3. Set up the Mac
 
-1. **Xcode**, then `xcode-select --install`.
+1. **Apple's command-line tools:** `xcode-select --install` (clang, the macOS SDK,
+   `codesign`). Xcode itself is not used (D37).
 2. **Rust:** install `rustup`. The project's `rust-toolchain.toml` picks the pinned version
    by itself.
 3. **Qt 6.11.3 for macOS** from the Qt online installer (the same version as Linux).
@@ -52,9 +53,9 @@ SkyEQ app: one IOProc on a private aggregate device
    ```bash
    export QMAKE="$HOME/Qt/6.11.3/macos/bin/qmake6"
    ```
-5. **Unzip** `SkyEQ-2026-12-08.zip` and check it arrived whole:
+5. **Clone** the repository (D35):
    ```bash
-   shasum -a 256 -c SkyEQ-2026-12-08.MANIFEST.sha256
+   git clone https://github.com/jay-core/SkyEQ.git
    ```
 6. **First check:**
    ```bash
