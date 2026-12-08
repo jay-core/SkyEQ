@@ -948,3 +948,157 @@ fn an_hour_without_a_dropout() {
     assert_eq!(gaps, 0, "dropouts SkyEQ caused");
     assert!(arrived > 0.99, "frames went missing");
 }
+
+#[test]
+fn a_port_switch_names_the_port_and_keeps_it() {
+    use pw::spa::pod::deserialize::PodDeserializer;
+    use pw::spa::pod::{Value, ValueArray};
+    let switch = super::PortSwitch {
+        device: 50,
+        index: 3,
+        profile_device: 4,
+    };
+    let bytes = super::route_pod(switch).unwrap();
+    let (_, Value::Object(object)) = PodDeserializer::deserialize_any_from(&bytes).unwrap() else {
+        panic!("not an object");
+    };
+    assert_eq!(object.type_, pw::spa::sys::SPA_TYPE_OBJECT_ParamRoute);
+    assert_eq!(object.id, pw::spa::sys::SPA_PARAM_Route);
+    let values: Vec<(u32, Value)> = object
+        .properties
+        .into_iter()
+        .map(|p| (p.key, p.value))
+        .collect();
+    assert_eq!(
+        values,
+        [
+            (pw::spa::sys::SPA_PARAM_ROUTE_index, Value::Int(3)),
+            (pw::spa::sys::SPA_PARAM_ROUTE_device, Value::Int(4)),
+            (pw::spa::sys::SPA_PARAM_ROUTE_save, Value::Bool(true)),
+        ]
+    );
+    let property = |key, value| pw::spa::pod::Property {
+        key,
+        flags: pw::spa::pod::PropertyFlags::empty(),
+        value,
+    };
+    let route = |direction, available| {
+        let object = Value::Object(pw::spa::pod::Object {
+            type_: pw::spa::sys::SPA_TYPE_OBJECT_ParamRoute,
+            id: pw::spa::sys::SPA_PARAM_EnumRoute,
+            properties: vec![
+                property(pw::spa::sys::SPA_PARAM_ROUTE_index, Value::Int(2)),
+                property(
+                    pw::spa::sys::SPA_PARAM_ROUTE_direction,
+                    Value::Id(pw::spa::utils::Id(direction)),
+                ),
+                property(
+                    pw::spa::sys::SPA_PARAM_ROUTE_name,
+                    Value::String("[Out] HDMI1".to_owned()),
+                ),
+                property(
+                    pw::spa::sys::SPA_PARAM_ROUTE_description,
+                    Value::String("HDMI 1".to_owned()),
+                ),
+                property(
+                    pw::spa::sys::SPA_PARAM_ROUTE_available,
+                    Value::Id(pw::spa::utils::Id(available)),
+                ),
+                property(
+                    pw::spa::sys::SPA_PARAM_ROUTE_devices,
+                    Value::ValueArray(ValueArray::Int(vec![2])),
+                ),
+            ],
+        });
+        let (cursor, _) = pw::spa::pod::serialize::PodSerializer::serialize(
+            std::io::Cursor::new(Vec::new()),
+            &object,
+        )
+        .unwrap();
+        super::output_port(Pod::from_bytes(&cursor.into_inner()).unwrap())
+    };
+    let port = route(
+        pw::spa::sys::SPA_DIRECTION_OUTPUT,
+        pw::spa::sys::SPA_PARAM_AVAILABILITY_no,
+    )
+    .unwrap();
+    assert_eq!(
+        (port.index, port.name.as_str(), port.description.as_str()),
+        (2, "[Out] HDMI1", "HDMI 1")
+    );
+    assert!(!port.usable);
+    assert_eq!(port.devices, [2]);
+    let unknown = route(
+        pw::spa::sys::SPA_DIRECTION_OUTPUT,
+        pw::spa::sys::SPA_PARAM_AVAILABILITY_unknown,
+    );
+    assert!(unknown.is_some_and(|p| p.usable));
+    let input = route(
+        pw::spa::sys::SPA_DIRECTION_INPUT,
+        pw::spa::sys::SPA_PARAM_AVAILABILITY_yes,
+    );
+    assert_eq!(input, None);
+}
+
+/// The names of the outputs with a device behind them, read with one round
+/// trip.
+fn real_sinks() -> Vec<String> {
+    let (mainloop, _context, core) = connect().unwrap();
+    let registry = core.get_registry_rc().unwrap();
+    let names: Rc<RefCell<Vec<String>>> = Rc::default();
+    let _listener = registry
+        .add_listener_local()
+        .global({
+            let names = Rc::clone(&names);
+            move |obj| {
+                let Some(props) = obj.props else { return };
+                if obj.type_ == ObjectType::Node
+                    && props.get("media.class") == Some(SINK)
+                    && props.get("device.id").is_some()
+                    && let Some(name) = props.get("node.name")
+                {
+                    names.borrow_mut().push(name.to_owned());
+                }
+            }
+        })
+        .register();
+    sync(&mainloop, &core);
+    names.take()
+}
+
+#[test]
+#[ignore = "needs PipeWire; run by hand (silent, reads only)"]
+fn every_real_output_is_listed() {
+    let device = TestOutput::new("list_device");
+    let (system, _sink) = skyeq("list", &device.name);
+    let mut choices = Vec::new();
+    wait(Duration::from_secs(5), || {
+        for report in system.reports() {
+            if let super::Report::Outputs(list) = report {
+                choices = list;
+            }
+        }
+        !choices.is_empty()
+    });
+    let sinks = real_sinks();
+    assert!(!sinks.is_empty(), "this PC has no real output");
+    for sink in &sinks {
+        assert!(
+            choices
+                .iter()
+                .any(|c| c.id == *sink || c.id.starts_with(&format!("{sink}#"))),
+            "{sink} is not offered: {choices:?}"
+        );
+    }
+    // The test output has no device: it is never offered.
+    assert!(choices.iter().all(|c| !c.id.starts_with(&device.name)));
+    system.choose(&choices[0].id);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !system
+            .reports()
+            .iter()
+            .any(|r| matches!(r, super::Report::Output(_))),
+        "a test SkyEQ must never move"
+    );
+}

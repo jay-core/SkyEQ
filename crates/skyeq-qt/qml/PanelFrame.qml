@@ -13,8 +13,8 @@ Rectangle {
     property bool strong: false
     readonly property int cols: axisCenters.length
     readonly property real pitch: width / cols
-    readonly property real padTop: 44
-    readonly property real padBottom: 14
+    property real padTop: 44
+    property real padBottom: 14
     readonly property real trackH: height - padTop - padBottom
     readonly property real range: Store.range
     readonly property real fLo: axisCenters[0] / Math.sqrt(axisRatio)
@@ -44,7 +44,7 @@ Rectangle {
         anchors.fill: parent
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
-        Connections { target: frame; function onLinearChanged() { grid.requestPaint() } function onModeChanged() { grid.requestPaint() } function onRangeChanged() { grid.requestPaint() } function onAxisCentersChanged() { grid.requestPaint() } }
+        Connections { target: frame; function onLinearChanged() { grid.requestPaint() } function onModeChanged() { grid.requestPaint() } function onRangeChanged() { grid.requestPaint() } function onAxisCentersChanged() { grid.requestPaint() } function onPadTopChanged() { grid.requestPaint() } function onTrackHChanged() { grid.requestPaint() } }
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()
@@ -137,7 +137,7 @@ Rectangle {
         anchors.fill: parent
         visible: frame.mode === "eq"
         Connections { target: Store; function onAchievedChanged() { curve.requestPaint() } function onBypassedChanged() { curve.requestPaint() } }
-        Connections { target: frame; function onWidthChanged() { curve.requestPaint() } function onHeightChanged() { curve.requestPaint() } function onRangeChanged() { curve.requestPaint() } function onAxisCentersChanged() { curve.requestPaint() } }
+        Connections { target: frame; function onWidthChanged() { curve.requestPaint() } function onHeightChanged() { curve.requestPaint() } function onRangeChanged() { curve.requestPaint() } function onAxisCentersChanged() { curve.requestPaint() } function onPadTopChanged() { curve.requestPaint() } function onTrackHChanged() { curve.requestPaint() } }
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()

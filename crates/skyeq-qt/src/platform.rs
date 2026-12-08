@@ -14,7 +14,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub(crate) use skyeq_backend_api::host::{OutputInfo, Report, Source, Target};
+pub(crate) use skyeq_backend_api::host::{OutputChoice, OutputInfo, Report, Source, Target};
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{
@@ -209,6 +209,11 @@ mod unbuilt {
     impl System {
         /// System-wide on or off.
         pub(crate) fn set_default(&self, _on: bool) {
+            match *self {}
+        }
+
+        /// Sends SkyEQ's sound to an output.
+        pub(crate) fn choose(&self, _id: &str) {
             match *self {}
         }
 

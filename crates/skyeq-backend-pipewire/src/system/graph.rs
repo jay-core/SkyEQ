@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use skyeq_backend_api::DeviceKind;
-use skyeq_backend_api::host::OutputInfo;
+use skyeq_backend_api::host::{OutputChoice, OutputInfo};
 
 /// An output (a node of class `Audio/Sink`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -31,9 +31,27 @@ pub(crate) struct Route {
     pub(crate) profile_device: i32,
 }
 
+/// One of a device's output routes from its `EnumRoute` list: a port you can
+/// pick (the speakers, the headphone jack, an HDMI output …).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Port {
+    /// Its index among the device's routes: what picking it sends back.
+    pub(crate) index: i32,
+    /// `name`, as `[Out] Speaker`.
+    pub(crate) name: String,
+    /// `description`, as `Speaker`.
+    pub(crate) description: String,
+    /// False when the system says nothing is connected to it.
+    pub(crate) usable: bool,
+    /// The profile devices it can play on.
+    pub(crate) devices: Vec<i32>,
+}
+
 /// An audio device.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Device {
+    /// `device.description`, as `Tiger Lake-LP … Audio Controller`.
+    pub(crate) description: Option<String>,
     /// `device.api`: `alsa`, `bluez5` …
     pub(crate) api: Option<String>,
     /// `device.bus`: `pci`, `usb`, `bluetooth` …
@@ -42,6 +60,28 @@ pub(crate) struct Device {
     pub(crate) form_factor: Option<String>,
     /// Its active output routes.
     pub(crate) routes: Vec<Route>,
+    /// Every output route it has, active or not.
+    pub(crate) ports: Vec<Port>,
+}
+
+/// The port a device must switch to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PortSwitch {
+    /// The device's id.
+    pub(crate) device: u32,
+    /// The port's index among the device's routes.
+    pub(crate) index: i32,
+    /// The profile device it plays on.
+    pub(crate) profile_device: i32,
+}
+
+/// What picking an output changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Pick {
+    /// The output SkyEQ sends to.
+    pub(crate) sink: String,
+    /// The port to switch to, when it is not the active one already.
+    pub(crate) port: Option<PortSwitch>,
 }
 
 /// The graph, as far as SkyEQ needs it.
@@ -94,6 +134,94 @@ impl Graph {
             None => (sink.name.clone(), sink.description.clone()),
         };
         Some(OutputInfo { id, label, kind })
+    }
+
+    /// The ports `sink` can play on.
+    fn ports_of(&self, sink: &Sink) -> Vec<&Port> {
+        let device = sink.device.and_then(|d| self.devices.get(&d));
+        match (device, sink.profile_device) {
+            (Some(device), Some(profile)) => device
+                .ports
+                .iter()
+                .filter(|p| p.devices.contains(&profile))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Every output you can pick: each real output on each of its ports, the
+    /// ones with nothing connected last. `node` is SkyEQ's stream, to mark
+    /// where it plays now.
+    pub(crate) fn choices(&self, node: u32) -> Vec<OutputChoice> {
+        let current = self.output_of(node).map(|o| o.id);
+        let mut rows: Vec<(&str, i32, OutputChoice)> = Vec::new();
+        for sink in self.sinks.values() {
+            let Some(device_id) = sink.device else {
+                continue;
+            };
+            let device = self.devices.get(&device_id);
+            let named = device
+                .and_then(|d| d.description.clone())
+                .unwrap_or_default();
+            let mut row = |id: String, label: &str, route: Option<&str>, usable: bool, index| {
+                let choice = OutputChoice {
+                    current: current.as_deref() == Some(id.as_str()),
+                    id,
+                    label: label.to_owned(),
+                    device: named.clone(),
+                    kind: kind(device, route),
+                    usable,
+                };
+                rows.push((sink.name.as_str(), index, choice));
+            };
+            let ports = self.ports_of(sink);
+            if ports.is_empty() {
+                row(sink.name.clone(), &sink.description, None, true, -1);
+            }
+            for port in ports {
+                let id = format!("{}#{}", sink.name, port.name);
+                row(
+                    id,
+                    &port.description,
+                    Some(&port.name),
+                    port.usable,
+                    port.index,
+                );
+            }
+        }
+        rows.sort_by(|a, b| (!a.2.usable, a.0, a.1).cmp(&(!b.2.usable, b.0, b.1)));
+        rows.into_iter().map(|(_, _, choice)| choice).collect()
+    }
+
+    /// What picking the output `id` (an [`OutputChoice::id`]) changes;
+    /// `None` if there is no such output or nothing is connected to it.
+    pub(crate) fn pick(&self, id: &str) -> Option<Pick> {
+        self.sinks.values().find_map(|sink| {
+            let device = sink.device?;
+            let ports = self.ports_of(sink);
+            if ports.is_empty() {
+                return (id == sink.name).then(|| Pick {
+                    sink: sink.name.clone(),
+                    port: None,
+                });
+            }
+            let wanted = id.strip_prefix(sink.name.as_str())?.strip_prefix('#')?;
+            let port = ports.into_iter().find(|p| p.name == wanted && p.usable)?;
+            let profile = sink.profile_device?;
+            let active = self.devices.get(&device).is_some_and(|d| {
+                d.routes
+                    .iter()
+                    .any(|r| r.profile_device == profile && r.name == port.name)
+            });
+            Some(Pick {
+                sink: sink.name.clone(),
+                port: (!active).then_some(PortSwitch {
+                    device,
+                    index: port.index,
+                    profile_device: profile,
+                }),
+            })
+        })
     }
 }
 
@@ -156,6 +284,143 @@ mod tests {
             api: Some(api.to_owned()),
             bus: Some(bus.to_owned()),
             ..Device::default()
+        }
+    }
+
+    fn port(index: i32, name: &str, usable: bool, devices: &[i32]) -> Port {
+        Port {
+            index,
+            name: format!("[Out] {name}"),
+            description: name.to_owned(),
+            usable,
+            devices: devices.to_vec(),
+        }
+    }
+
+    fn sink(name: &str, device: Option<u32>, profile_device: Option<i32>) -> Sink {
+        Sink {
+            name: name.to_owned(),
+            description: name.to_owned(),
+            device,
+            profile_device,
+        }
+    }
+
+    /// A laptop on its headphones: one card with a speaker, a headphone jack
+    /// and an HDMI output with no screen, earbuds, and SkyEQ's own output.
+    /// SkyEQ's stream (node 7) plays to the jack.
+    fn laptop() -> Graph {
+        let mut g = Graph::default();
+        g.devices.insert(
+            50,
+            Device {
+                description: Some("Audio Controller".to_owned()),
+                routes: vec![Route {
+                    name: "[Out] Headphones".to_owned(),
+                    description: "Headphones".to_owned(),
+                    profile_device: 3,
+                }],
+                ports: vec![
+                    port(2, "HDMI1", false, &[2]),
+                    port(3, "Speaker", true, &[3]),
+                    port(4, "Headphones", true, &[3]),
+                ],
+                ..device("alsa", "pci")
+            },
+        );
+        g.devices.insert(
+            70,
+            Device {
+                description: Some("Earbuds".to_owned()),
+                ..device("bluez5", "bluetooth")
+            },
+        );
+        g.sinks
+            .insert(58, sink("alsa_output.card", Some(50), Some(3)));
+        g.sinks
+            .insert(57, sink("alsa_output.hdmi1", Some(50), Some(2)));
+        g.sinks
+            .insert(71, sink("bluez_output.buds", Some(70), None));
+        g.sinks.insert(90, sink("skyeq_sink", None, None));
+        g.links.insert(100, (7, 58));
+        g
+    }
+
+    #[test]
+    fn every_real_output_is_offered_on_each_of_its_ports() {
+        let choices = laptop().choices(7);
+        let ids: Vec<&str> = choices.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "alsa_output.card#[Out] Speaker",
+                "alsa_output.card#[Out] Headphones",
+                "bluez_output.buds",
+                "alsa_output.hdmi1#[Out] HDMI1",
+            ]
+        );
+        let labels: Vec<&str> = choices.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Speaker", "Headphones", "bluez_output.buds", "HDMI1"]
+        );
+        let kinds: Vec<DeviceKind> = choices.iter().map(|c| c.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                DeviceKind::BuiltIn,
+                DeviceKind::Headphones,
+                DeviceKind::Bluetooth,
+                DeviceKind::Display,
+            ]
+        );
+        let current: Vec<bool> = choices.iter().map(|c| c.current).collect();
+        assert_eq!(current, [false, true, false, false]);
+        let usable: Vec<bool> = choices.iter().map(|c| c.usable).collect();
+        assert_eq!(usable, [true, true, true, false]);
+        assert_eq!(choices[0].device, "Audio Controller");
+        // The one playing has the identity the window keeps its sound by.
+        assert_eq!(
+            laptop().output_of(7).map(|o| o.id).as_deref(),
+            Some(choices[1].id.as_str())
+        );
+    }
+
+    #[test]
+    fn picking_switches_the_port_only_when_needed() {
+        let g = laptop();
+        let card = |port| Pick {
+            sink: "alsa_output.card".to_owned(),
+            port,
+        };
+        assert_eq!(
+            g.pick("alsa_output.card#[Out] Speaker"),
+            Some(card(Some(PortSwitch {
+                device: 50,
+                index: 3,
+                profile_device: 3,
+            })))
+        );
+        assert_eq!(
+            g.pick("alsa_output.card#[Out] Headphones"),
+            Some(card(None))
+        );
+        assert_eq!(
+            g.pick("bluez_output.buds"),
+            Some(Pick {
+                sink: "bluez_output.buds".to_owned(),
+                port: None,
+            })
+        );
+        // Nothing connected, not real, no port named, no such port.
+        for id in [
+            "alsa_output.hdmi1#[Out] HDMI1",
+            "skyeq_sink",
+            "alsa_output.card",
+            "alsa_output.card#[Out] Line",
+            "alsa_output.car#[Out] Speaker",
+        ] {
+            assert_eq!(g.pick(id), None, "{id}");
         }
     }
 

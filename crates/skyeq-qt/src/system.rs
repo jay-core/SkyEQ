@@ -25,7 +25,7 @@ use crate::bridge::qobject;
 use crate::listen::Chain;
 use crate::panel::ReadingFrom;
 use crate::panel::{SECTIONS, Solver};
-use crate::platform::{self, OutputInfo, Report as SystemReport, System};
+use crate::platform::{self, OutputChoice, OutputInfo, Report as SystemReport, System};
 use crate::presets::config_dir;
 
 /// SkyEQ's output, running.
@@ -52,6 +52,8 @@ pub(crate) struct SystemState {
     output: Option<OutputInfo>,
     /// SkyEQ is the default output now.
     is_default: bool,
+    /// The outputs you can pick.
+    choices: Vec<OutputChoice>,
 }
 
 /// The kind of output, in words.
@@ -113,6 +115,7 @@ impl SystemState {
             outputs,
             output: None,
             is_default: false,
+            choices: Vec::new(),
         };
         (state, note)
     }
@@ -172,6 +175,24 @@ impl SystemState {
             (Some(_), None) => "No output".to_owned(),
             (Some(_), Some(o)) => format!("{} · {}", kind_name(o.kind), o.label),
         }
+    }
+
+    /// The outputs you can pick, for the window: id, port, device, kind in
+    /// words, whether something is connected, whether it plays now.
+    pub(crate) fn outputs_json(&self) -> serde_json::Value {
+        self.choices
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "id": c.id,
+                    "label": c.label,
+                    "device": c.device,
+                    "kind": kind_name(c.kind),
+                    "usable": c.usable,
+                    "current": c.current,
+                })
+            })
+            .collect()
     }
 
     /// The meter line of SkyEQ's output, with the dropouts it caused.
@@ -242,6 +263,14 @@ impl qobject::EqPanel {
         self.refresh();
     }
 
+    /// Sends SkyEQ's sound to the output `id`, switching its port as
+    /// Settings does.
+    pub(crate) fn choose_output(self: Pin<&mut Self>, id: &QString) {
+        if let Some(r) = self.rust().system.running.as_ref() {
+            r.system.choose(&id.to_string());
+        }
+    }
+
     /// Reads what SkyEQ's output and Listen report (20 times a second while
     /// the window is `shown`; then only what the tray icon needs).
     pub(crate) fn poll(mut self: Pin<&mut Self>, shown: bool) {
@@ -300,6 +329,7 @@ impl qobject::EqPanel {
         match report {
             SystemReport::Output(info) => self.moved_to(info),
             SystemReport::Default(on) => self.as_mut().rust_mut().system.is_default = on,
+            SystemReport::Outputs(list) => self.as_mut().rust_mut().system.choices = list,
             SystemReport::GaveUp(why) => {
                 let kept = self.as_mut().rust_mut().system.set_switch(false);
                 let note = kept.unwrap_or_else(|| format!("System-wide turned off: {why}"));

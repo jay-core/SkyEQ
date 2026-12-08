@@ -10,6 +10,10 @@ PanelFrame {
     readonly property real handleW: Store.twelve ? Math.max(32, Math.min(48, pitch - gapMin))
                                                  : Math.max(12, Math.min(24, pitch - gapMin))
     readonly property real handleH: Store.twelve ? 56 : 44
+    readonly property real clearTop: legend.y + legend.height + 6
+    readonly property real tagRoom: 26
+    padTop: Math.max(44, clearTop + handleH / 2)
+    padBottom: Math.max(14, handleH / 2)
 
     Repeater {
         model: Store.centers.length
@@ -19,6 +23,7 @@ PanelFrame {
             readonly property bool sel: index === Store.selected
             readonly property bool grouped: Store.group.indexOf(index) >= 0
             readonly property bool lit: sel || grouped
+            readonly property bool tagBelow: y - ed.tagRoom < ed.clearTop
             x: (index + 0.5) * ed.pitch - ed.handleW / 2
             y: ed.yOf(g) - ed.handleH / 2
             width: ed.handleW
@@ -38,8 +43,7 @@ PanelFrame {
             Rectangle {
                 visible: band.sel
                 anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.top
-                anchors.bottomMargin: 6
+                y: band.tagBelow ? parent.height + ed.tagRoom - height : -ed.tagRoom
                 width: tagText.implicitWidth + 12
                 height: 20
                 color: Theme.panelAccent
@@ -66,7 +70,7 @@ PanelFrame {
         function col(x) { return Store.clamp(Math.floor(x / ed.pitch), 0, ed.cols - 1) }
 
         onPressed: (m) => {
-            if (m.y < ed.padTop - 6) { m.accepted = false; return }
+            if (m.y < ed.clearTop) { m.accepted = false; return }
             const i = col(m.x)
             Store.select(i)
             band = i
@@ -110,6 +114,7 @@ PanelFrame {
     }
 
     Row {
+        id: legend
         x: 16; y: 12
         spacing: 16
         Repeater {

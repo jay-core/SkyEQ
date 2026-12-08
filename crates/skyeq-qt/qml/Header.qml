@@ -5,6 +5,7 @@ Item {
     id: hdr
     height: 57
     property bool simulateReady: true
+    readonly property Item outputAnchor: outName
     readonly property var tabs: [
         { key: "eq", label: "Equalizer", ready: true },
         { key: "simulate", label: "Simulate", ready: hdr.simulateReady },
@@ -54,7 +55,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; color: Store.live ? Theme.accent : Theme.sub }
-            Ul { anchors.verticalCenter: parent.verticalCenter; text: Store.out.name + " ↓"; onClicked: Store.menuOpen = true }
+            Ul { id: outName; objectName: "outputButton"; anchors.verticalCenter: parent.verticalCenter; text: Store.out.name + " ↓"; active: Store.outputsOpen; onClicked: Store.outputsOpen = !Store.outputsOpen }
         }
         Item { width: 10; height: 1 }
         BoxBtn { anchors.verticalCenter: parent.verticalCenter; text: Store.bypassed ? "Bypassed" : "Bypass"; on: Store.bypassed; onClicked: Store.toggleBypass() }

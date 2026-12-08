@@ -50,6 +50,24 @@ pub struct OutputInfo {
     pub kind: DeviceKind,
 }
 
+/// An output you can pick: a real output, on one of its ports.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputChoice {
+    /// The same identity as [`OutputInfo::id`] once SkyEQ plays there.
+    pub id: String,
+    /// The port, as `Speaker`; the output's name when it has no ports.
+    pub label: String,
+    /// The device, as `Tiger Lake-LP … Audio Controller`; empty if unknown.
+    pub device: String,
+    /// What kind of output it is, as far as the system says.
+    pub kind: DeviceKind,
+    /// False when nothing is connected to it, as an HDMI output with no
+    /// screen.
+    pub usable: bool,
+    /// SkyEQ's sound plays here now.
+    pub current: bool,
+}
+
 /// What the system-wide sound tells the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Report {
@@ -59,4 +77,6 @@ pub enum Report {
     Default(bool),
     /// SkyEQ stopped asking to be the default, for this reason.
     GaveUp(String),
+    /// The outputs you can pick, as they are now.
+    Outputs(Vec<OutputChoice>),
 }

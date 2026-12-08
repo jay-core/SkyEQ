@@ -3,6 +3,53 @@
 One entry per app version (card R-1). Each entry says what you can try, what is measured,
 and what is not there yet. Run it with `tools/run.sh`.
 
+## P9b-2b — pick the output in SkyEQ (2026-12-08, approved by you)
+
+**Done.** The output name at the top of the window (the "↓") now opens a list of every
+real output on each of its ports. On this laptop that is Speaker, Headphones and three
+HDMI outputs. The one playing is marked, and ports with nothing connected are greyed
+out.
+
+- **Picking one** switches the sound card to that port and sends SkyEQ there, which is
+  what picking it in Settings does. The port is kept across restarts, as Settings keeps
+  it. That output's own sound comes back.
+- **With System-wide on,** SkyEQ stays the default output while you switch, so apps never
+  play around it, not even for a moment. Turning it off or quitting gives back the output
+  you picked last.
+- **With System-wide off,** the output you pick becomes your default output.
+- SkyEQ never sends to a virtual output (another EQ, a recorder) and never to a port with
+  nothing connected. A test SkyEQ never switches anything.
+
+| Check | Target | Measured | |
+|---|---|---|---|
+| The list, from a model laptop | each real output on each port, playing one marked, nothing-connected ones last | ids, labels, kinds, marks and order as expected; the playing one has the identity its sound is kept by | pass |
+| A pick | switches the port only when it is not active; refuses nothing-connected, virtual or unknown ones | as expected | pass |
+| The routing rules | on: SkyEQ stays the default and gives back the pick; off: the pick becomes the default | as expected | pass |
+| The port message | the port's index and profile device, kept across restarts | read back from the serialized message | pass |
+| This PC, live, read only | every real output listed | all 4 outputs listed; default untouched | pass |
+| The window | the list renders | shot `20-output-list`: Speaker, Headphones (playing), 3 HDMI not connected | pass |
+| `tools/check.sh` | everything | all checks passed | pass |
+
+## P9b-2a — handles at ±12 dB drawn whole (2026-12-08, from your screenshot)
+
+**Fixed:** in the 12- and 31-band editors, a band at +12 dB pushed its handle into the
+All / Low / Body / Presence / Air row, and cut its value tag in half at the panel's top
+edge. A band at −12 dB ran past the bottom edge.
+
+- The plot now keeps room for half a handle under the region row and at the bottom. The
+  plot is 30 px shorter in 12-band and 18 px shorter in 31-band.
+- The value tag moves below the handle when there is no room above it.
+- The dB scale, the grid and dragging follow the new plot edges, so every gain still sits
+  on its own grid line.
+- The Simple and Parametric editors keep their size.
+
+| Check | Target | Measured | |
+|---|---|---|---|
+| A band at +12 dB, 12- and 31-band | the handle clears the region row; the tag reads in full | new shots `18-g12-edges` and `19-g31-edges`: handle whole, tag below it | pass |
+| A band at −12 dB | the handle is drawn whole | both shots: whole, tag above it | pass |
+| The other screens | unchanged | Simple, Parametric, tray panel, Simulate and Measure pixel-identical to before | pass |
+| `tools/check.sh` | everything | all checks passed | pass |
+
 ## P9b-2 — the microphone and the Measure screen (2026-12-08, card R-9, self-approved under D34)
 
 **Done: all four stages.** SkyEQ measures your speakers with your microphone, and

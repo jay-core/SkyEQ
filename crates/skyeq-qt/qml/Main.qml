@@ -155,6 +155,12 @@ Window {
         StatusBar { id: status; anchors.bottom: parent.bottom; width: parent.width }
     }
 
+    OutputList {
+        anchors.fill: parent
+        z: 28
+        anchorItem: header.outputAnchor
+        below: header.height - 1
+    }
     MenuDrawer {
         id: menu
         z: 29
@@ -195,7 +201,8 @@ Window {
     Shortcut {
         sequence: "Escape"
         onActivated: {
-            if (Store.keysOpen) Store.keysOpen = false
+            if (Store.outputsOpen) Store.outputsOpen = false
+            else if (Store.keysOpen) Store.keysOpen = false
             else if (Store.themeOpen) Store.themeOpen = false
             else if (Store.menuOpen) { Store.menuOpen = false; menu.naming = false }
             else if (Store.focusMode) Store.focusMode = false
@@ -222,7 +229,10 @@ Window {
         { name: "14-focus", run: () => { Store.keysOpen = false; Store.focusMode = true } },
         { name: "15-tray-panel", run: () => { Store.focusMode = false; EqPanel.applyBuiltin(6); trayPanel.showAt(null) }, item: () => trayPanel.contentItem },
         { name: "16-simulate", run: () => { trayPanel.hide(); Store.screen = "simulate"; Store.applySim(4) } },
-        { name: "17-measure", run: () => { Store.screen = "measure"; EqPanel.measureOffline() } }
+        { name: "17-measure", run: () => { Store.screen = "measure"; EqPanel.measureOffline() } },
+        { name: "18-g12-edges", run: () => { Store.setLayout("g12"); Store.flatten(); EqPanel.setGain(2, 12); EqPanel.setGain(3, 12); EqPanel.setGain(8, -12); EqPanel.select(2) } },
+        { name: "19-g31-edges", run: () => { Store.setLayout("g31"); Store.flatten(); EqPanel.setGain(5, 12); EqPanel.setGain(24, -12); EqPanel.select(24) } },
+        { name: "20-output-list", run: () => { Store.outputsOpen = true } }
     ]
     function nextShot() {
         planAt++

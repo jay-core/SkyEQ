@@ -229,6 +229,7 @@ pub(crate) fn view(panel: &EqPanelRust, model: &EqPanelModel) -> String {
         "log": log,
         "maxBoost": panel.studio.max_boost().get(),
         "output": panel.system.output_text(),
+        "outputs": panel.system.outputs_json(),
         "systemWide": panel.system.switch(),
         "live": panel.system.live(),
         "playing": panel.listen.running.is_some(),

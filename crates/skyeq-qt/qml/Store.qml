@@ -12,6 +12,7 @@ QtObject {
     property bool themeOpen: false
     property bool menuOpen: false
     property bool keysOpen: false
+    property bool outputsOpen: false
     property bool axisLog: true
     property int dragging: -1
     property bool fine: false
@@ -74,6 +75,8 @@ QtObject {
     readonly property var macros: v.macros.map((m, i) => Object.assign({}, macroInfo[i], { name: m.name, v: m.v, ready: m.ready }))
 
     readonly property var out: ({ name: v.output.length > 0 ? v.output : "No output", floor: 0, boost: v.maxBoost })
+    readonly property var outputs: v.outputs || []
+    function chooseOutput(id) { EqPanel.chooseOutput(id); outputsOpen = false }
     readonly property bool systemWide: v.systemWide
     readonly property bool live: v.live
     readonly property bool playing: v.playing

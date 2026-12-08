@@ -19,7 +19,7 @@ mod router;
 #[cfg(test)]
 mod tests;
 
-pub use skyeq_backend_api::host::{OutputInfo, Report};
+pub use skyeq_backend_api::host::{OutputChoice, OutputInfo, Report};
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -36,7 +36,7 @@ use pw::types::ObjectType;
 use spa::pod::Value;
 
 use crate::{StreamError, connect};
-use graph::{Device, Graph, Route, Sink, name_in, name_value};
+use graph::{Device, Graph, Port, PortSwitch, Route, Sink, name_in, name_value};
 use router::{Action, Router};
 
 /// SkyEQ's output's `node.name`.
@@ -94,6 +94,8 @@ impl Config {
 enum Request {
     /// System-wide on or off.
     Default(bool),
+    /// Send to this output (an [`OutputChoice::id`]).
+    Choose(String),
     /// Give the default back and stop.
     Quit,
 }
@@ -126,6 +128,14 @@ impl System {
     /// back).
     pub fn set_default(&self, on: bool) {
         let _ = self.requests.send(Request::Default(on));
+    }
+
+    /// Sends SkyEQ's sound to the output `id` (an [`OutputChoice::id`]),
+    /// switching its device to that port, as picking it in Settings does.
+    /// Nothing happens for an output with nothing connected, or with a
+    /// fixed target (tests).
+    pub fn choose(&self, id: &str) {
+        let _ = self.requests.send(Request::Choose(id.to_owned()));
     }
 
     /// Reports since the last call, oldest first.
@@ -405,6 +415,7 @@ fn run(
             };
             match request {
                 Request::Default(on) => watch.borrow_mut().request(on),
+                Request::Choose(id) => watch.borrow_mut().choose(&id),
                 Request::Quit => {
                     watch.borrow_mut().quit();
                     // Quits once PipeWire has the default back.
@@ -440,9 +451,9 @@ enum Bound {
         #[expect(dead_code, reason = "kept alive for its listener")] pw::node::Node,
         #[expect(dead_code, reason = "kept alive for its events")] pw::node::NodeListener,
     ),
-    /// An audio device (for its routes).
+    /// An audio device (for its routes, and to switch its port).
     Device(
-        #[expect(dead_code, reason = "kept alive for its listener")] pw::device::Device,
+        pw::device::Device,
         #[expect(dead_code, reason = "kept alive for its events")] pw::device::DeviceListener,
     ),
 }
@@ -487,6 +498,8 @@ struct Watch {
     shown: Option<OutputInfo>,
     /// The default state last reported.
     shown_default: Option<bool>,
+    /// The outputs last reported.
+    shown_choices: Option<Vec<OutputChoice>>,
 }
 
 impl Watch {
@@ -512,6 +525,7 @@ impl Watch {
             reported: false,
             shown: None,
             shown_default: None,
+            shown_choices: None,
         }
     }
 
@@ -541,6 +555,28 @@ impl Watch {
         }
         let graph = &self.graph;
         let actions = self.router.want(on, |n| graph.real(n));
+        self.apply(actions);
+        self.refresh();
+    }
+
+    /// You picked the output `id`: its device switches to that port, and
+    /// SkyEQ sends there. Never with a fixed target (tests).
+    fn choose(&mut self, id: &str) {
+        if self.fixed {
+            return;
+        }
+        let Some(pick) = self.graph.pick(id) else {
+            return;
+        };
+        if let Some(switch) = pick.port
+            && let Some(Bound::Device(device, _)) = self.bound.get(&switch.device)
+            && let Some(pod) = route_pod(switch)
+            && let Some(pod) = spa::pod::Pod::from_bytes(&pod)
+        {
+            device.set_param(spa::param::ParamType::Route, 0, pod);
+        }
+        let graph = &self.graph;
+        let actions = self.router.pick(&pick.sink, |n| graph.real(n));
         self.apply(actions);
         self.refresh();
     }
@@ -636,6 +672,11 @@ impl Watch {
         if self.shown_default != Some(ours) {
             let _ = self.reports.send(Report::Default(ours));
             self.shown_default = Some(ours);
+        }
+        let choices = self.graph.choices(node);
+        if self.shown_choices.as_ref() != Some(&choices) {
+            let _ = self.reports.send(Report::Outputs(choices.clone()));
+            self.shown_choices = Some(choices);
         }
     }
 
@@ -766,6 +807,7 @@ fn bind_device(
             if let Some(watch) = on_info.upgrade() {
                 let mut w = watch.borrow_mut();
                 if let Some(d) = w.graph.devices.get_mut(&id) {
+                    d.description = text("device.description");
                     d.api = text("device.api");
                     d.bus = text("device.bus");
                     d.form_factor = text("device.form-factor");
@@ -773,22 +815,38 @@ fn bind_device(
                 w.refresh();
             }
         })
-        .param(move |_seq, _kind, _index, _next, param| {
-            let Some(route) = param.and_then(output_route) else {
+        .param(move |_seq, kind, index, _next, param| {
+            let Some(watch) = on_param.upgrade() else {
                 return;
             };
-            if let Some(watch) = on_param.upgrade() {
-                let mut w = watch.borrow_mut();
-                if let Some(d) = w.graph.devices.get_mut(&id) {
-                    d.routes
-                        .retain(|r| r.profile_device != route.profile_device);
-                    d.routes.push(route);
+            let mut w = watch.borrow_mut();
+            let Some(d) = w.graph.devices.get_mut(&id) else {
+                return;
+            };
+            if kind == spa::param::ParamType::EnumRoute {
+                if index == 0 {
+                    d.ports.clear();
                 }
-                w.refresh();
+                let Some(port) = param.and_then(output_port) else {
+                    return;
+                };
+                d.ports.retain(|p| p.index != port.index);
+                d.ports.push(port);
+            } else {
+                let Some(route) = param.and_then(output_route) else {
+                    return;
+                };
+                d.routes
+                    .retain(|r| r.profile_device != route.profile_device);
+                d.routes.push(route);
             }
+            w.refresh();
         })
         .register();
-    device.subscribe_params(&[spa::param::ParamType::Route]);
+    device.subscribe_params(&[
+        spa::param::ParamType::Route,
+        spa::param::ParamType::EnumRoute,
+    ]);
     watch
         .borrow_mut()
         .bound
@@ -816,6 +874,69 @@ fn bind_metadata(
         })
         .register();
     watch.borrow_mut().metadata = Some((obj.id, metadata, listener));
+}
+
+/// One of a device's `EnumRoute` parameters, if it is an output route.
+fn output_port(pod: &spa::pod::Pod) -> Option<Port> {
+    let (_, value) =
+        spa::pod::deserialize::PodDeserializer::deserialize_any_from(pod.as_bytes()).ok()?;
+    let Value::Object(object) = value else {
+        return None;
+    };
+    let mut output = false;
+    let mut port = Port {
+        index: -1,
+        name: String::new(),
+        description: String::new(),
+        usable: true,
+        devices: Vec::new(),
+    };
+    for property in object.properties {
+        match (property.key, property.value) {
+            (spa::sys::SPA_PARAM_ROUTE_direction, Value::Id(direction)) => {
+                output = direction.0 == spa::sys::SPA_DIRECTION_OUTPUT;
+            }
+            (spa::sys::SPA_PARAM_ROUTE_index, Value::Int(i)) => port.index = i,
+            (spa::sys::SPA_PARAM_ROUTE_name, Value::String(s)) => port.name = s,
+            (spa::sys::SPA_PARAM_ROUTE_description, Value::String(s)) => port.description = s,
+            (spa::sys::SPA_PARAM_ROUTE_available, Value::Id(a)) => {
+                port.usable = a.0 != spa::sys::SPA_PARAM_AVAILABILITY_no;
+            }
+            (
+                spa::sys::SPA_PARAM_ROUTE_devices,
+                Value::ValueArray(spa::pod::ValueArray::Int(d)),
+            ) => {
+                port.devices = d;
+            }
+            _ => {}
+        }
+    }
+    (output && port.index >= 0 && !port.name.is_empty()).then_some(port)
+}
+
+/// The `Route` parameter that switches a device to a port, kept across
+/// restarts as Settings keeps it.
+fn route_pod(switch: PortSwitch) -> Option<Vec<u8>> {
+    let property = |key, value| spa::pod::Property {
+        key,
+        flags: spa::pod::PropertyFlags::empty(),
+        value,
+    };
+    let object = Value::Object(spa::pod::Object {
+        type_: spa::sys::SPA_TYPE_OBJECT_ParamRoute,
+        id: spa::sys::SPA_PARAM_Route,
+        properties: vec![
+            property(spa::sys::SPA_PARAM_ROUTE_index, Value::Int(switch.index)),
+            property(
+                spa::sys::SPA_PARAM_ROUTE_device,
+                Value::Int(switch.profile_device),
+            ),
+            property(spa::sys::SPA_PARAM_ROUTE_save, Value::Bool(true)),
+        ],
+    });
+    spa::pod::serialize::PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &object)
+        .ok()
+        .map(|(cursor, _)| cursor.into_inner())
 }
 
 /// A device's `Route` parameter, if it is an output route.

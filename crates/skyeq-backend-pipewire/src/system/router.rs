@@ -7,6 +7,10 @@
 //!   there, and becomes the default.
 //! - **You pick a real output while on** (in Settings): SkyEQ sends there, and
 //!   is made the default again.
+//! - **You pick a real output in SkyEQ:** SkyEQ sends there. While on, SkyEQ
+//!   stays the default, so apps never play around it for a moment; that output
+//!   is the one given back. While off, it becomes your default output, as in
+//!   Settings.
 //! - **You pick another virtual output while on** (another EQ, a recorder):
 //!   SkyEQ steps back. It never fights another program for the default.
 //! - **Off, or quitting:** your output becomes the default again.
@@ -128,6 +132,22 @@ impl Router {
             None if self.want => vec![self.claim(at)],
             None => Vec::new(),
         }
+    }
+
+    /// You picked the output `name` in SkyEQ. Nothing happens for a virtual
+    /// one: SkyEQ only ever sends to a real output.
+    pub(crate) fn pick(&mut self, name: &str, real: impl Fn(&str) -> bool) -> Vec<Action> {
+        if !real(name) {
+            return Vec::new();
+        }
+        self.chosen = Some(name.to_owned());
+        let mut actions = vec![Action::Target(name.to_owned())];
+        if self.want {
+            self.previous = Some(name.to_owned());
+        } else {
+            actions.push(Action::Configure(Some(name.to_owned())));
+        }
+        actions
     }
 
     /// The output PipeWire plays to by default (used until a configured one
@@ -285,6 +305,48 @@ mod tests {
             gave_up,
             "SkyEQ must give up after {MAX_CLAIMS} claims in 10 s"
         );
+    }
+
+    #[test]
+    fn picking_in_skyeq_while_on_keeps_skyeq_the_default() {
+        let mut r = Router::new(OWN);
+        let t = Instant::now();
+        r.configured(Some(SPEAKERS), real, t);
+        r.want(true, real);
+        r.configured(Some(OWN), real, t);
+        assert_eq!(r.pick(USB, real), [Action::Target(USB.into())]);
+        assert_eq!(r.chosen(), Some(USB));
+        // Off and quitting give back the output you picked last.
+        assert_eq!(r.quit(), [configure(USB)]);
+    }
+
+    #[test]
+    fn picking_in_skyeq_while_off_sets_your_default() {
+        let mut r = Router::new(OWN);
+        let t = Instant::now();
+        r.configured(Some(SPEAKERS), real, t);
+        assert_eq!(
+            r.pick(USB, real),
+            [Action::Target(USB.into()), configure(USB)]
+        );
+        // The change comes back as an event: SkyEQ keeps sending there.
+        assert_eq!(
+            r.configured(Some(USB), real, t),
+            [Action::Target(USB.into())]
+        );
+        assert_eq!(
+            r.want(true, real),
+            [Action::Target(USB.into()), configure(OWN)]
+        );
+    }
+
+    #[test]
+    fn a_virtual_output_cannot_be_picked() {
+        let mut r = Router::new(OWN);
+        r.effective(Some(SPEAKERS), real);
+        assert_eq!(r.pick("easyeffects_sink", real), NOTHING);
+        assert_eq!(r.pick(OWN, real), NOTHING);
+        assert_eq!(r.chosen(), Some(SPEAKERS));
     }
 
     #[test]
