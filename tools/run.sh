@@ -11,6 +11,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if ! command -v cargo > /dev/null && [ -x "$HOME/.cargo/bin/cargo" ]; then
+    PATH="$HOME/.cargo/bin:$PATH"
+fi
+if [ -z "${QMAKE:-}" ] && [ -x "$HOME/Qt/6.11.3/macos/bin/qmake6" ]; then
+    export QMAKE="$HOME/Qt/6.11.3/macos/bin/qmake6"
+fi
+
 profile=debug
 args=()
 for a in "$@"; do
@@ -28,7 +35,7 @@ fi
 
 bin="target/$profile/skyeq"
 shot=0
-for a in "${args[@]}"; do
+for a in ${args[@]+"${args[@]}"}; do
     if [ "$a" = "--shot" ] || [ "$a" = "--shots" ]; then
         shot=1
     fi
@@ -38,7 +45,7 @@ if [ "$shot" = 1 ]; then
     XDG_CONFIG_HOME="$(mktemp -d)"
     export XDG_CONFIG_HOME
     trap 'rm -rf "$XDG_CONFIG_HOME"' EXIT
-    "$bin" "${args[@]}"
+    "$bin" ${args[@]+"${args[@]}"}
 else
-    exec "$bin" "${args[@]}"
+    exec "$bin" ${args[@]+"${args[@]}"}
 fi
