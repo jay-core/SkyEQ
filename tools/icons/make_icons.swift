@@ -1,7 +1,8 @@
 /// Makes every SkyEQ icon from the two drawings in `art/` (card R-11).
 ///
 /// Run on a Mac from the repository's root, with Apple's command-line tools
-/// only: `swift tools/icons/make_icons.swift [preview.png]`.
+/// only (compiled, it takes seconds; interpreted, minutes):
+/// `swiftc -O -o target/make_icons tools/icons/make_icons.swift && target/make_icons [preview.png]`.
 ///
 /// The drawings are rectangles of flat colour on a 1240-unit square. They are
 /// rebuilt here from their measured geometry, which redraws `art/SkyEQ.png`
@@ -369,24 +370,32 @@ func sliderPathData(origin: Double, span: Double) -> String {
     }.joined()
 }
 
-/// The tray glyph in one state, as SVG: a 16-unit plate on a 22-unit canvas.
-func traySVG(_ state: String) -> String {
+/// The tray glyph in one state, as SVG: a 16-unit plate at (3, 3).
+///
+/// Linux gets a 22-unit canvas, 22 pixels, as its trays expect. The Mac
+/// gets the 18 units around the plate at 36 pixels: Qt shows a tray image's
+/// pixels at the screen's scale, up to the 22 pt bar less its padding, so 36
+/// pixels make an 18 pt image with the plate at 16 pt, as large as the
+/// system's own menu bar icons.
+func traySVG(_ state: String, mac: Bool) -> String {
     let fill = "#ffffff"
     var plate = "M3 3H19V19H3Z"
     var extra = ""
     var opacity = ""
     if state == "fault" {
-        let c = 18.5
-        let notch = 3.75
+        let c = mac ? 17.5 : 18.5
+        let notch = mac ? 3.0 : 3.75
+        let dot = mac ? 2.0 : 2.5
         let meet = c - (notch * notch - (19 - c) * (19 - c)).squareRoot()
         plate = "M3 3H19V\(num(meet))A\(num(notch)) \(num(notch)) 0 0 0 \(num(meet)) 19H3Z"
-        extra = "\n  <circle cx=\"\(num(c))\" cy=\"\(num(c))\" r=\"2.5\" fill=\"\(fill)\"/>"
+        extra = "\n  <circle cx=\"\(num(c))\" cy=\"\(num(c))\" r=\"\(num(dot))\" fill=\"\(fill)\"/>"
     }
     if state == "bypassed" {
         opacity = " fill-opacity=\"0.35\""
     }
+    let frame = mac ? "width=\"36\" height=\"36\" viewBox=\"2 2 18 18\"" : "width=\"22\" height=\"22\" viewBox=\"0 0 22 22\""
     return """
-    <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
+    <svg xmlns="http://www.w3.org/2000/svg" \(frame)>
       <path fill="\(fill)"\(opacity) fill-rule="evenodd" d="\(plate)\(sliderPathData(origin: 3, span: 16))"/>\(extra)
     </svg>
 
@@ -508,7 +517,8 @@ func main() throws {
 
     try write(Data(artSVG().utf8), "art/skyeq-app.svg")
     for state in ["on", "bypassed", "fault"] {
-        try write(Data(traySVG(state).utf8), "crates/skyeq-qt/icons/tray-\(state).svg")
+        try write(Data(traySVG(state, mac: false).utf8), "crates/skyeq-qt/icons/tray-\(state).svg")
+        try write(Data(traySVG(state, mac: true).utf8), "crates/skyeq-qt/icons/mac/tray-\(state).svg")
     }
     try write(Data(symbolicSVG().utf8), "packaging/linux/icons/hicolor/symbolic/apps/skyeq-symbolic.svg")
 

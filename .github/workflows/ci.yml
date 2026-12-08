@@ -127,10 +127,33 @@ jobs:
       - name: Qt ${{ env.QT_VERSION }} (MSVC)
         if: ${{ !cancelled() }}
         run: |
-          if [ ! -d "C:/Qt/$QT_VERSION/msvc2022_64" ]; then
-            pipx run aqtinstall install-qt windows desktop "$QT_VERSION" win64_msvc2022_64 -O "C:/Qt"
-          fi
           qt="C:/Qt/$QT_VERSION/msvc2022_64"
+          if [ ! -f "$qt/bin/qmake6.exe" ]; then
+            v="${QT_VERSION//./}"
+            repo="https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_$v/qt6_${v}_msvc2022_64"
+            pkg="qt.qt6.$v.win64_msvc2022_64"
+            curl -fsSL "$repo/Updates.xml" -o qt-updates.xml
+            python - "$pkg" > qt-archives.txt <<'EOF'
+          import sys
+          import xml.etree.ElementTree as ET
+          for p in ET.parse("qt-updates.xml").getroot().iter("PackageUpdate"):
+              if p.findtext("Name") == sys.argv[1]:
+                  version = p.findtext("Version")
+                  for a in p.findtext("DownloadableArchives").split(","):
+                      a = a.strip()
+                      if a.split("-")[0] in ("qtbase", "qtsvg", "qtdeclarative"):
+                          print(version + a)
+          EOF
+            test -s qt-archives.txt
+            mkdir -p C:/Qt
+            while read -r a; do
+              echo "Qt archive: $a"
+              curl -fsSL "$repo/$pkg/$a" -o qt-part.7z
+              7z x -y -bd -o"C:/Qt" qt-part.7z > /dev/null
+            done < qt-archives.txt
+            printf '[Paths]\nPrefix=..\n' > "$qt/bin/qt.conf"
+          fi
+          "$qt/bin/qmake6.exe" -query QT_VERSION
           echo "QMAKE=$qt/bin/qmake6.exe" >> "$GITHUB_ENV"
           echo "$qt/bin" >> "$GITHUB_PATH"
 
