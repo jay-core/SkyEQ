@@ -43,6 +43,7 @@ it is applied. New directives are appended. Nothing here is removed without your
 | D36 | 2026-12-08 | "**Windows development too shall happen here** (on the Mac), so proceed carefully." | Windows code is written on the Mac and checked there with the Windows target; its tests run on the Windows runner (D35) |
 | D37 | 2026-12-08 | "**No need for Xcode** … simple Qt and Rust toolchain. **Use code only.**" | macOS is built with Apple's command-line tools (clang, the macOS SDK, `codesign`), Qt and Rust only: no Xcode and no Xcode project. docs/10 §3, docs/05 |
 | D38 | 2026-12-08 | "**Approve R-10**" | Card R-10 approved with the recommended choices: the solver and the app do their maths through `libm`, so a preset gives the same filters on every system; the window builds on the Mac and on Windows, with "not available on this system yet" where their audio is not written; SkyEQ's own `extern "C"` declarations for CoreAudio in stage 3. Built on the branch `r10/same-results-and-mac-window` |
+| D39 | 2026-12-08 | "**Remove yourself as the contributor** and **no commits shall have you as the contributor** here." Then: "**Yes, rewrite history**" | No commit carries a `Co-Authored-By` line naming Claude. The seven earlier commits were rewritten without it, with the same contents, authors and dates, and `main` and `r10/same-results-and-mac-window` were force-pushed; GitHub lists jay-core as the only contributor. A local `commit-msg` hook refuses any message with such a line |
 
 ## Standing interpretations (open to correction)
 
