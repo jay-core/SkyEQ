@@ -79,7 +79,7 @@ jobs:
             a="${a%$'\r'}"
             echo "Qt archive: $a"
             curl -fsSL "$repo/$pkg/$a" -o qt-part.7z
-            7z x -y -bd -o"C:/Qt" qt-part.7z > /dev/null
+            7z x -y -bd -o"$qt" qt-part.7z > /dev/null
           done < qt-archives.txt
           ls "$qt"
           printf '[Paths]\nPrefix=..\n' > "$qt/bin/qt.conf"
