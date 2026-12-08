@@ -35,7 +35,7 @@ jobs:
             libgl-dev libegl-dev libxkbcommon-dev libfontconfig1-dev
 
       - name: Qt cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/Qt
           key: qt-linux-${{ env.QT_VERSION }}
@@ -57,7 +57,7 @@ jobs:
           rustc --version
 
       - name: Cargo cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -87,7 +87,7 @@ jobs:
           rustc --version
 
       - name: Cargo cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -110,7 +110,7 @@ jobs:
           echo "system libraries: $native"
           libs=()
           for l in $native; do
-            case "$l" in /*) ;; *) libs+=("$l") ;; esac
+            case "$l" in *.lib) libs+=("-l${l%.lib}") ;; esac
           done
           clang -std=c11 -Wall -Wextra -Werror -D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll \
             -Iinclude crates/skyeq-ffi/tests/c/abi.c target/debug/skyeq_ffi.lib "${libs[@]}" -o abi.exe

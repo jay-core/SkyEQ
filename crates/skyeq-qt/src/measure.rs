@@ -17,8 +17,6 @@ use serde_json::json;
 use skyeq_app::corrections::Corrections;
 use skyeq_app::measuring::{MIN_MARGIN_DB, Plan, ReadError, Reading};
 use skyeq_backend_api::DeviceKind;
-use skyeq_backend_pipewire::system::OutputInfo;
-use skyeq_backend_pipewire::{self as backend, Source, Target};
 use skyeq_core::filter::{BandSpec, FilterKind};
 use skyeq_core::units::{Decibels, Hertz, Q, SampleRate, Unit};
 use skyeq_engine::correct::correction;
@@ -28,7 +26,7 @@ use skyeq_engine::preset::Curve;
 use skyeq_engine::target::Evaluate;
 
 use crate::bridge::qobject;
-use crate::listen::pipewire;
+use crate::platform::{self, OutputInfo, Source, Target};
 use crate::presets::config_dir;
 
 /// The measurement's rate.
@@ -124,7 +122,7 @@ fn capture(
     let room = (frames + 10 * usize::try_from(RATE_HZ).unwrap_or(0)) * CHANNELS;
     let kept: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::with_capacity(room)));
     let store = Arc::clone(&kept);
-    let recording = backend::record(
+    let recording = platform::record(
         "SkyEQ measurement microphone",
         RATE_HZ,
         Source::DefaultInput,
@@ -133,8 +131,7 @@ fn capture(
                 all.extend_from_slice(s);
             }
         },
-    )
-    .map_err(|e| pipewire(&e))?;
+    )?;
     let len = || kept.lock().map_or(0, |k| k.len() / CHANNELS);
     if !wait(MIC_START, stop, || len() > 0) {
         recording.stop();
@@ -150,7 +147,7 @@ fn capture(
         only: true,
         unity: true,
     };
-    let player = backend::play("SkyEQ measurement", RATE_HZ, Some(target), move |out| {
+    let player = platform::play("SkyEQ measurement", RATE_HZ, Some(target), move |out| {
         for frame in out.as_chunks_mut::<CHANNELS>().0 {
             *frame = [signal.get(at).copied().unwrap_or(0.0); CHANNELS];
             at += 1;
@@ -160,7 +157,7 @@ fn capture(
         Ok(p) => p,
         Err(e) => {
             recording.stop();
-            return Err(pipewire(&e));
+            return Err(e);
         }
     };
     let seconds = Duration::from_secs(u64::try_from(frames).unwrap_or(0) / u64::from(RATE_HZ));

@@ -18,20 +18,12 @@ use skyeq_engine::preset::Preset;
 use crate::bridge::qobject;
 use crate::panel::index;
 
-/// SkyEQ's folder: `$XDG_CONFIG_HOME/skyeq`, else `~/.config/skyeq`. This
-/// is Linux; the other systems get their own folders when they are ported.
-/// Without a home folder it is `skyeq` in the folder SkyEQ was started from.
+/// SkyEQ's folder: `$XDG_CONFIG_HOME/skyeq` when that is set, else the
+/// system's own place (`~/.config/skyeq` on Linux; the others in
+/// [`crate::platform`]). Without a home folder it is in the folder SkyEQ was
+/// started from.
 pub(crate) fn config_dir() -> PathBuf {
-    config_home().join("skyeq")
-}
-
-/// The user's settings folder: `$XDG_CONFIG_HOME`, else `~/.config`.
-pub(crate) fn config_home() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_default()
+    crate::platform::settings_dir()
 }
 
 /// Your presets' folder, in SkyEQ's folder.

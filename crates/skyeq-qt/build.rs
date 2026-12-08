@@ -1,8 +1,10 @@
 //! Builds the Rust ↔ Qt bridge and the QML module (card R-1).
 //!
 //! Qt is found through the `QMAKE` environment variable (set in
-//! `.cargo/config.toml` for this PC). The Qt library folder is written into the
-//! binary as its run path, so `skyeq` starts without any environment set.
+//! `.cargo/config.toml` for the Linux PC; `tools/run.sh` and `tools/check.sh`
+//! set the Mac's). On Linux the Qt library folder is written into the binary
+//! as its run path, so `skyeq` starts without any environment set; on the Mac
+//! the Qt build tools write it themselves, and Windows has no run path.
 
 use std::process::Command;
 
@@ -66,9 +68,11 @@ const SINGLETONS: [&str; 2] = ["Theme", "Store"];
 
 fn main() {
     let qmake = std::env::var("QMAKE").unwrap_or_else(|_| String::from("qmake6"));
-    if let Ok(out) = Command::new(&qmake)
-        .args(["-query", "QT_INSTALL_LIBS"])
-        .output()
+    let linux = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux");
+    if linux
+        && let Ok(out) = Command::new(&qmake)
+            .args(["-query", "QT_INSTALL_LIBS"])
+            .output()
     {
         let libs = String::from_utf8_lossy(&out.stdout).trim().to_owned();
         if !libs.is_empty() {

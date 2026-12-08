@@ -12,8 +12,6 @@ use std::sync::Arc;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QString, QUrl};
 use skyeq_app::listen::{self, Feed, Source, Track};
-use skyeq_backend_pipewire::system::SINK_NAME;
-use skyeq_backend_pipewire::{self as backend, Playback, Target};
 use skyeq_core::params::Transition;
 use skyeq_core::processor::{Fault, Report};
 use skyeq_core::units::{Rate, SampleRate, Samples, Unit};
@@ -21,6 +19,7 @@ use skyeq_engine::analyzer::{Analyzer, Frame};
 use skyeq_engine::layout::{Bands, Layout};
 
 use crate::bridge::qobject;
+use crate::platform::{self, Playback, Target};
 
 /// The name the system's sound settings show for Listen's stream.
 const STREAM_NAME: &str = "SkyEQ Listen";
@@ -229,11 +228,6 @@ fn load(url: &QUrl) -> Result<Track, String> {
     listen::read_wav(&name, &bytes).map_err(|e| format!("Cannot play {name}: {e:?}"))
 }
 
-/// A PipeWire error, in the status line's words.
-pub(crate) fn pipewire(e: &backend::StreamError) -> String {
-    format!("PipeWire: {e:?}")
-}
-
 impl qobject::EqPanel {
     /// Listen is playing (the `playing` property).
     pub(crate) fn is_playing(&self) -> bool {
@@ -327,14 +321,13 @@ impl qobject::EqPanel {
         let (chain, playback) = if self.rust().system.live() {
             let mut dry = listen::Dry::new(source);
             let target = Target {
-                name: SINK_NAME.to_owned(),
+                name: platform::SINK.to_owned(),
                 only: true,
                 unity: false,
             };
-            let playback = backend::play(STREAM_NAME, rate as u32, Some(target), move |out| {
+            let playback = platform::play(STREAM_NAME, rate as u32, Some(target), move |out| {
                 dry.fill(out);
-            })
-            .map_err(|e| pipewire(&e))?;
+            })?;
             (None, playback)
         } else {
             let snap = self
@@ -346,10 +339,9 @@ impl qobject::EqPanel {
             let (feed, mut player) = listen::open(snap, rate, source)
                 .ok_or_else(|| "Listen could not set up".to_owned())?;
             let chain = Chain::new(feed, player.latency());
-            let playback = backend::play(STREAM_NAME, rate as u32, None, move |out| {
+            let playback = platform::play(STREAM_NAME, rate as u32, None, move |out| {
                 player.fill(out);
-            })
-            .map_err(|e| pipewire(&e))?;
+            })?;
             (Some(chain), playback)
         };
         self.as_mut().rust_mut().listen.running = Some(Listening {

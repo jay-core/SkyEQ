@@ -15,7 +15,7 @@ use skyeq_app::tray::{
 
 use crate::bridge::qobject;
 use crate::panel::EqPanelRust;
-use crate::{login, presets};
+use crate::platform;
 
 /// What the tray shows at `now`.
 pub(crate) fn shown(panel: &EqPanelRust, now: SystemTime) -> TrayModel {
@@ -29,10 +29,10 @@ pub(crate) fn shown(panel: &EqPanelRust, now: SystemTime) -> TrayModel {
     )
 }
 
-/// Writes or removes the autostart entry for this SkyEQ.
+/// Turns start at login on or off for this SkyEQ, the system's own way.
 fn start_at_login(on: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    login::set(&presets::config_home(), &exe, on).map_err(|e| e.to_string())
+    platform::start_at_login(&exe, on)
 }
 
 impl qobject::EqPanel {
