@@ -1634,6 +1634,75 @@ Windows builds in `tools/check.sh` → hand-over (changelog).
   before the run, are not built. A run that is too quiet is refused with its margin
   instead. Both come with phone-as-mic (P9b-3).
 
+## R-10 · macOS, part one: one result on every system, and the window on the Mac (P6b stages 0–1)
+
+**Status: Approved 2026-12-08 (D38)**, with the recommended choices A, B and C.
+
+**1. Concept**
+- **Stage 0, one result on every system.** The first run on the Mac and on GitHub's
+  Windows runner found the solver's golden hash different on each system (31 bands:
+  `0x7be2…` on Linux, `0x0cc6…` on the Mac, `0x234b…` on Windows). The cause:
+  `skyeq-engine` and `skyeq-app` call Rust's own `ln`, `exp`, `powf`, `sin` … and these
+  call each system's C maths library, which may differ in the last bit. `skyeq-core`
+  already uses the pure-Rust `libm` for this reason (C17). So:
+  - every such call in the product code of `skyeq-engine` and `skyeq-app` goes through
+    `libm`;
+  - `sqrt` and `mul_add` stay: IEEE 754 rounds them exactly, so they give the same bits
+    on every system;
+  - a lint (`disallowed-methods` in `clippy.toml`) refuses the system's versions in
+    product code, so the mistake cannot come back;
+  - the golden hashes are recorded again once, and the test must give the one value on
+    Linux, Windows and the Mac.
+- **Stage 1, the window builds on the Mac** (docs/10 stage 1):
+  - the window's shared types (`OutputInfo`, the system-wide `Report`, `Target`,
+    `Source`) move, unchanged, from the PipeWire crate into `skyeq-backend-api`, and
+    the PipeWire crate uses them from there;
+  - the window reaches the audio system through one module, `platform.rs`: PipeWire on
+    Linux; on the Mac and Windows, until their backends exist, Listen, System-wide and
+    Measure say "not available on this system yet";
+  - the settings folder is each system's own: `~/.config/skyeq` on Linux (unchanged),
+    `~/Library/Application Support/SkyEQ` on the Mac, `%APPDATA%\SkyEQ` on Windows.
+    `XDG_CONFIG_HOME`, when set, still wins on every system, so the screenshot run never
+    touches your settings;
+  - start at login stays Linux's autostart file; the Mac's LaunchAgent is stage 4;
+  - `tools/check.sh` gets a Mac mode.
+
+**2. Why this way**
+- A preset is solved on the system that plays it. Without stage 0, the same preset gives
+  slightly different filters on each system, and "the same sound everywhere" holds only
+  for the chain, not for what feeds it.
+- Nothing Mac-specific can be tried until the window builds there. Stage 1 is the
+  smallest step that makes every later stage testable, and it changes nothing on Linux.
+
+**3. Why it is reliable**
+- One golden hash on three systems, checked on every push (Linux and Windows on GitHub
+  Actions) and on the Mac.
+- Linux's `tools/check.sh` passes as before; only the solver's golden values change,
+  with the reason in the changelog.
+- No new download: `libm` is already in `Cargo.lock`.
+- "Not available yet" is said, not faked: no part of the window pretends to play.
+
+**4. How it surpasses other EQs**
+- eqMac and SoundSource run only on the Mac, Equalizer APO only on Windows. None of them
+  can show that a preset gives the same filters on every system; SkyEQ tests it on every
+  push.
+
+**5. Choices (recommended, approved):**
+- **A. Maths:** `libm` everywhere in product code, against keeping a golden hash per
+  system (different filters per system).
+- **B. Windows too (D36):** the window also builds on Windows, with "not available on
+  this system yet" in place of its audio, and the Windows runner builds it and runs its
+  tests on every push. The C ABI check there runs even when an earlier test fails.
+- **C. CoreAudio, for stage 3:** SkyEQ's own `extern "C"` declarations, not
+  `coreaudio-sys` (which needs libclang to generate its bindings).
+
+**6. Stages:**
+1. maths through `libm`, the lint, the golden values, all tests;
+2. the shared types into `skyeq-backend-api`;
+3. `platform.rs` and each system's settings folder;
+4. the window built and opened on the Mac; `tools/check.sh`'s Mac mode;
+5. CI: the window on Windows; hand-over.
+
 ## Approval log
 
 | Card | Status | Date |
@@ -1663,3 +1732,4 @@ Windows builds in `tools/check.sh` → hand-over (changelog).
 | R-7 macOS (P6) and iOS (P8): the plan, and what is built here first | **Self-approved** (D34), for your review; built 2026-12-08 | 2026-12-08 |
 | R-8 Measurement, part two: correction and the loopback self-test | **Self-approved** (D34), for your review; built 2026-12-08 | 2026-12-08 |
 | R-9 Measurement, part three: the microphone and the Measure screen | **Self-approved** (D34), for your review; built 2026-12-08 | 2026-12-08 |
+| R-10 macOS, part one: one result on every system, and the window on the Mac | **Approved** (D38) | 2026-12-08 |
