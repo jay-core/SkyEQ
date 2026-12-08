@@ -1,0 +1,14 @@
+# Clippy settings for the whole workspace (concept card P1-1).
+# Proper names and unit symbols that may appear in docs without backticks.
+# ".." keeps clippy's own default list.
+doc-valid-idents = [
+    "..",
+    "SkyEQ", "AArch64", "PipeWire", "CoreAudio", "AutoEQ", "BoomEQ",
+    "dB", "dBFS", "dBTP", "kHz", "LUFS", "iOS", "macOS", "DisplayPort",
+]
+# Tests may assert, unwrap and index: a failing test is meant to stop loudly.
+# Product code keeps every one of these denied (workspace lints).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true

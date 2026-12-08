@@ -1,0 +1,12 @@
+# Toolchain (P1-1). Uses the "stable" Rust already installed on this PC instead of a
+# second, identical copy. The exact version is still pinned: tools/check.sh fails with
+# a clear message if "stable" is no longer 1.100.1, so a compiler change is never silent.
+[toolchain]
+channel = "stable"
+components = ["clippy", "rustfmt", "rust-docs"]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+]

@@ -1,0 +1,15 @@
+[package]
+name = "skyeq-cli"
+description = "SkyEQ offline tool: preset response and accuracy, render a file through the chain."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+skyeq-core.workspace = true
+skyeq-engine.workspace = true
+
+[lints]
+workspace = true

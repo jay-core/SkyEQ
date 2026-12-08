@@ -1,0 +1,6 @@
+/target/
+/compile_commands.json
+/crates/skyeq-qt/.qmlls.ini
+/.claude/scheduled_tasks.lock
+/.claude/settings.local.json
+.DS_Store

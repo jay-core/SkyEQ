@@ -1,0 +1,80 @@
+# SkyEQ — Cargo workspace (Phase 1: declarations, concept card P1-1).
+#
+# Dependency direction (Cargo rejects cycles):
+#   rt ← core ← engine ← app
+#        core ← backend-api ← app
+#        core ← ffi            engine ← cli
+# OS backends (PipeWire, Windows, Core Audio, iOS) join in P4, P7, P6, P8.
+[workspace]
+resolver = "3"
+members = [
+    "crates/skyeq-rt",
+    "crates/skyeq-core",
+    "crates/skyeq-engine",
+    "crates/skyeq-backend-api",
+    "crates/skyeq-app",
+    "crates/skyeq-ffi",
+    "crates/skyeq-cli",
+    "crates/skyeq-qt",
+    "crates/skyeq-backend-pipewire",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Proprietary"
+publish = false
+
+# External dependencies, each pinned in Cargo.lock. P2: libm (pure-Rust maths, so
+# filter design gives the same coefficients on every OS and CPU; C17). P3: TOML.
+[workspace.dependencies]
+libm = { version = "0.2.16", default-features = false }  # no "arch": portable code paths, same bits on every CPU
+skyeq-rt = { path = "crates/skyeq-rt" }
+skyeq-core = { path = "crates/skyeq-core" }
+skyeq-engine = { path = "crates/skyeq-engine" }
+skyeq-backend-api = { path = "crates/skyeq-backend-api" }
+skyeq-app = { path = "crates/skyeq-app" }
+skyeq-backend-pipewire = { path = "crates/skyeq-backend-pipewire" }
+# SkyEQ TOML presets (card R-2). Already in Cargo.lock through the Qt build
+# tools, so nothing new was downloaded for it.
+toml = "1.2.3"
+
+# Lints shared by every crate (P1-1). `unsafe_code` is `deny` here so that
+# skyeq-rt and skyeq-ffi can allow it module by module; every other crate
+# raises it to `forbid` in its lib.rs.
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+indexing_slicing = "deny"
+panic = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+float_cmp = "warn"
+
+# The DSP and the solver are many times slower unoptimised, too slow to drag
+# a handle in a debug build of the app or to keep the tests quick. Debug
+# builds still optimise them; debug assertions and overflow checks stay on.
+[profile.dev.package.skyeq-core]
+opt-level = 3
+
+[profile.dev.package.skyeq-engine]
+opt-level = 3
+
+[profile.dev.package.libm]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+# panic stays "unwind" on purpose: skyeq-ffi catches any unwind at the C
+# boundary instead of aborting the OS audio process that hosts it (P1-8).

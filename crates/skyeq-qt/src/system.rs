@@ -1,0 +1,383 @@
+//! System-wide sound in the window (card R-3). SkyEQ's output runs while the
+//! window is open; the System-wide switch makes it the default output, so
+//! every app plays through it. Each output keeps its own sound (choice B):
+//! when the sound moves to another output, the old one's sound is kept and
+//! the new one's comes back. Closing the window stops it all (choice A).
+
+use core::pin::Pin;
+use std::path::PathBuf;
+
+use cxx_qt::CxxQtType;
+use cxx_qt_lib::QString;
+use skyeq_app::command::Command;
+use skyeq_app::listen;
+use skyeq_app::outputs::{Outputs, class_of};
+use skyeq_app::session::Apply;
+use skyeq_app::settings::Settings;
+use skyeq_app::studio::{Studio, StudioError};
+use skyeq_backend_api::DeviceKind;
+use skyeq_backend_pipewire::system::{self, Config, OutputInfo, Report as SystemReport, System};
+use skyeq_core::params::{Seal, Transition};
+use skyeq_core::processor::{Fault, Report};
+use skyeq_core::units::{Rate, SampleRate};
+use skyeq_engine::device::{ClassDefaults, DeviceProfile};
+
+use crate::bridge::qobject;
+use crate::listen::{Chain, pipewire};
+use crate::panel::ReadingFrom;
+use crate::panel::{SECTIONS, Solver};
+use crate::presets::config_dir;
+
+/// SkyEQ's output, running.
+struct Running {
+    /// The output and its loop.
+    system: System,
+    /// The window's side of its chain.
+    chain: Chain,
+}
+
+/// The system-wide sound, the switch, and the sounds kept for each output.
+pub(crate) struct SystemState {
+    /// SkyEQ's output; `None` if it could not start.
+    running: Option<Running>,
+    /// Why it could not start.
+    problem: Option<String>,
+    /// The System-wide switch, kept between launches.
+    settings: Settings,
+    /// Where the switch is kept.
+    settings_path: PathBuf,
+    /// The sound kept for each output.
+    outputs: Outputs,
+    /// Where SkyEQ's sound goes now.
+    output: Option<OutputInfo>,
+    /// SkyEQ is the default output now.
+    is_default: bool,
+}
+
+/// The kind of output, in words.
+const fn kind_name(kind: DeviceKind) -> &'static str {
+    match kind {
+        DeviceKind::BuiltIn => "Built-in speakers",
+        DeviceKind::Headphones => "Headphones",
+        DeviceKind::Bluetooth => "Bluetooth",
+        DeviceKind::Usb => "USB",
+        DeviceKind::Display => "HDMI or DisplayPort",
+        DeviceKind::Other => "Output",
+    }
+}
+
+/// Starts SkyEQ's output at the graph's rate (48 kHz if it has none SkyEQ
+/// renders for), with the studio's sound.
+fn start(studio: &mut Studio<Solver>) -> Result<Running, String> {
+    let rate = system::graph_rate()
+        .ok()
+        .flatten()
+        .and_then(|hz| SampleRate::from_hz(hz).ok())
+        .unwrap_or(SampleRate::Hz48000);
+    let snap = studio
+        .snapshot::<SECTIONS>(rate, Transition::Crossfade)
+        .map_err(|e| format!("cannot render for {:.0} Hz: {e:?}", rate.hz()))?;
+    let (feed, mut effect) =
+        listen::open_effect(snap, rate).ok_or_else(|| "the chain could not set up".to_owned())?;
+    let chain = Chain::new(feed, effect.latency());
+    let system = system::start(Config::new(rate as u32), move |io| effect.process(io))
+        .map_err(|e| pipewire(&e))?;
+    Ok(Running { system, chain })
+}
+
+impl SystemState {
+    /// Starts SkyEQ's output, and turns System-wide on if it was on when
+    /// SkyEQ last closed. The note says which saved files did not load.
+    pub(crate) fn open(studio: &mut Studio<Solver>) -> (Self, Option<String>) {
+        let dir = config_dir();
+        let settings_path = dir.join("settings.toml");
+        let (settings, bad) = Settings::load(&settings_path);
+        let outputs = Outputs::open(dir.join("outputs"));
+        let note = bad
+            .map(|why| format!("Settings not loaded: {why}"))
+            .or_else(|| {
+                outputs
+                    .problems
+                    .first()
+                    .map(|p| format!("Output sound not loaded: {p}"))
+            });
+        let (running, problem) = match start(studio) {
+            Ok(running) => (Some(running), None),
+            Err(why) => (None, Some(why)),
+        };
+        if let Some(r) = running.as_ref().filter(|_| settings.system_wide) {
+            r.system.set_default(true);
+        }
+        let state = Self {
+            running,
+            problem,
+            settings,
+            settings_path,
+            outputs,
+            output: None,
+            is_default: false,
+        };
+        (state, note)
+    }
+
+    /// SkyEQ's output runs.
+    pub(crate) const fn live(&self) -> bool {
+        self.running.is_some()
+    }
+
+    /// The System-wide switch.
+    pub(crate) const fn switch(&self) -> bool {
+        self.settings.system_wide
+    }
+
+    /// Hands a new sound to SkyEQ's output.
+    pub(crate) fn send(&mut self, snap: &listen::Snap) {
+        if let Some(r) = self.running.as_mut() {
+            r.chain.send(snap);
+        }
+    }
+
+    /// Sets the System-wide switch and keeps it; says so if it could not
+    /// be kept.
+    fn set_switch(&mut self, on: bool) -> Option<String> {
+        self.settings.system_wide = on;
+        if let Some(r) = &self.running {
+            r.system.set_default(on);
+        }
+        self.settings
+            .save(&self.settings_path)
+            .err()
+            .map(|e| format!("The switch is not kept for next time: {e}"))
+    }
+
+    /// The status line's part: the switch, the rate and the added latency.
+    pub(crate) fn describe(&self) -> String {
+        let Some(r) = &self.running else {
+            let why = self.problem.as_deref().unwrap_or_default();
+            return format!("System-wide unavailable ({why})");
+        };
+        let state = match (self.is_default, self.settings.system_wide) {
+            (true, _) => "System-wide on",
+            (false, true) => "System-wide waiting for the default output",
+            (false, false) => "System-wide off",
+        };
+        format!(
+            "{state} · {:.1} kHz · chain latency {:.1} ms",
+            r.chain.rate().hz() / 1000.0,
+            r.chain.latency_ms()
+        )
+    }
+
+    /// Where SkyEQ's sound goes, for the window.
+    pub(crate) fn output_text(&self) -> String {
+        match (&self.running, &self.output) {
+            (None, _) => String::new(),
+            (Some(_), None) => "No output".to_owned(),
+            (Some(_), Some(o)) => format!("{} · {}", kind_name(o.kind), o.label),
+        }
+    }
+
+    /// The meter line of SkyEQ's output, with the dropouts it caused.
+    fn meter(&mut self) -> Option<String> {
+        let r = self.running.as_mut()?;
+        Some(format!(
+            "dropouts {} · {}",
+            r.system.gaps(),
+            r.chain.meter()
+        ))
+    }
+
+    /// The analyzer of SkyEQ's output, and whether anything was heard.
+    fn analysis(&mut self) -> Option<(String, bool)> {
+        Some(self.running.as_mut()?.chain.analysis())
+    }
+
+    /// For the tray: SkyEQ's output's latest report and newest fault.
+    pub(crate) fn heard(
+        &mut self,
+        fresh: bool,
+    ) -> Option<(Report<{ listen::CHANNELS }>, Option<Fault>)> {
+        self.running.as_mut()?.chain.heard(fresh)
+    }
+
+    /// An output plays SkyEQ's sound now.
+    pub(crate) const fn has_output(&self) -> bool {
+        self.output.is_some()
+    }
+
+    /// The output SkyEQ's sound goes to now.
+    pub(crate) const fn output(&self) -> Option<&OutputInfo> {
+        self.output.as_ref()
+    }
+
+    /// What SkyEQ remembers between launches.
+    pub(crate) const fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Changes the settings with `change` and keeps them; says so if they
+    /// could not be kept.
+    pub(crate) fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) -> Option<String> {
+        change(&mut self.settings);
+        self.settings
+            .save(&self.settings_path)
+            .err()
+            .map(|e| format!("Settings are not kept for next time: {e}"))
+    }
+}
+
+impl qobject::EqPanel {
+    /// System-wide is on (the `systemWide` property).
+    pub(crate) fn is_system_wide(&self) -> bool {
+        self.rust().system.switch()
+    }
+
+    /// SkyEQ's output runs (the `live` property).
+    pub(crate) fn is_live(&self) -> bool {
+        self.rust().system.live()
+    }
+
+    /// Turns System-wide on or off, and keeps the choice for next time.
+    pub(crate) fn toggle_system_wide(mut self: Pin<&mut Self>) {
+        let on = !self.rust().system.switch();
+        let note = self.as_mut().rust_mut().system.set_switch(on);
+        self.as_mut().rust_mut().notice = note;
+        self.refresh();
+    }
+
+    /// Reads what SkyEQ's output and Listen report (20 times a second while
+    /// the window is `shown`; then only what the tray icon needs).
+    pub(crate) fn poll(mut self: Pin<&mut Self>, shown: bool) {
+        let reports = self
+            .rust()
+            .system
+            .running
+            .as_ref()
+            .map_or_else(Vec::new, |r| r.system.reports());
+        let changed = !reports.is_empty();
+        for report in reports {
+            self.as_mut().on_report(report);
+        }
+        self.as_mut().poll_measure();
+        if !shown {
+            self.as_mut().watch_tray(true);
+            if changed {
+                self.refresh();
+            }
+            return;
+        }
+        let (meter, analysis) = {
+            let mut panel = self.as_mut().rust_mut();
+            let meter = panel.system.meter().or_else(|| panel.listen.meter());
+            let analysis = panel.system.analysis().or_else(|| panel.listen.analysis());
+            (meter, analysis)
+        };
+        if let Some(line) = meter {
+            self.as_mut().set_meter(QString::from(line.as_str()));
+        }
+        let (reading, heard) = analysis.unwrap_or_default();
+        if heard || self.rust().reading_from == ReadingFrom::Live {
+            self.as_mut().rust_mut().reading_from = ReadingFrom::Live;
+            self.as_mut().set_analysis(QString::from(reading.as_str()));
+        }
+        self.as_mut().watch_tray(false);
+        if changed {
+            self.refresh();
+        }
+    }
+
+    /// Keeps the current output's sound, then stops Listen and SkyEQ's
+    /// output; your default output comes back.
+    pub(crate) fn shutdown(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().listen.running = None;
+        if let Some(output) = self.rust().system.output.clone() {
+            self.as_mut().keep_sound(&output);
+        }
+        if let Some(r) = self.as_mut().rust_mut().system.running.take() {
+            r.system.stop();
+        }
+    }
+
+    /// Acts on one report of SkyEQ's output.
+    fn on_report(mut self: Pin<&mut Self>, report: SystemReport) {
+        match report {
+            SystemReport::Output(info) => self.moved_to(info),
+            SystemReport::Default(on) => self.as_mut().rust_mut().system.is_default = on,
+            SystemReport::GaveUp(why) => {
+                let kept = self.as_mut().rust_mut().system.set_switch(false);
+                let note = kept.unwrap_or_else(|| format!("System-wide turned off: {why}"));
+                self.as_mut().rust_mut().notice = Some(note);
+            }
+        }
+    }
+
+    /// The sound moved to `info`: the old output's sound is kept, the new
+    /// one's Protect values apply, and its own sound comes back if it has
+    /// played before.
+    fn moved_to(mut self: Pin<&mut Self>, info: Option<OutputInfo>) {
+        let old = self.rust().system.output.clone();
+        let same = old.as_ref().map(|o| &o.id) == info.as_ref().map(|o| &o.id);
+        self.as_mut().rust_mut().system.output.clone_from(&info);
+        if same {
+            return;
+        }
+        if let Some(old) = &old {
+            self.as_mut().keep_sound(old);
+        }
+        let Some(new) = info else {
+            return;
+        };
+        let mut device = DeviceProfile::defaults(class_of(new.kind), &new.label);
+        device.correction = self.rust().measure.corrections.get(&new.id).cloned();
+        self.as_mut().rust_mut().studio.set_device(device);
+        match self.rust().system.outputs.sound(&new.id).cloned() {
+            Some(sound) => {
+                self.run(Command::OutputSound {
+                    output: new.id,
+                    sound: Box::new(sound),
+                });
+            }
+            None => self.rerender(),
+        }
+    }
+
+    /// Keeps the current sound for `output`.
+    fn keep_sound(mut self: Pin<&mut Self>, output: &OutputInfo) {
+        let sound = Apply::state(self.rust().studio.session()).sound.clone();
+        let kept = self
+            .as_mut()
+            .rust_mut()
+            .system
+            .outputs
+            .keep(&output.id, &output.label, &sound);
+        if let Err(e) = kept {
+            let note = format!("The sound for {} is not kept: {e}", output.label);
+            self.as_mut().rust_mut().notice = Some(note);
+        }
+    }
+
+    /// Renders the same sound again for SkyEQ's output, after its device
+    /// changed.
+    pub(crate) fn rerender(mut self: Pin<&mut Self>) {
+        let Some(rate) = self.rust().system.running.as_ref().map(|r| r.chain.rate()) else {
+            return;
+        };
+        let rendered = self
+            .as_mut()
+            .rust_mut()
+            .studio
+            .snapshot::<SECTIONS>(rate, Transition::Crossfade);
+        let bypassed = Apply::state(self.rust().studio.session()).bypass;
+        match rendered {
+            Ok(snap) => {
+                let mut panel = self.as_mut().rust_mut();
+                panel.system.send(&snap);
+                panel.tray.sent(Seal::generation(&snap), bypassed);
+            }
+            Err(e) => {
+                self.as_mut().rust_mut().notice =
+                    Some(crate::panel::refusal_text(&StudioError::Render(e)));
+            }
+        }
+    }
+}

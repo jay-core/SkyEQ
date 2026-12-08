@@ -1,0 +1,22 @@
+
+31-band: naive Q = 4.333
+corrected EQ uses Q = 5.417 (bandwidth scale chosen by worst case)
+case                naive max err dB  corrected max err dB
+all +12                         8.95                  2.52
+zigzag +-12                     5.62                  1.76
+smile                           3.33                  1.32
+one band +12                    2.71                  1.36
+random +-12 #0                  4.28                  2.43
+random +-12 #1                  3.71                  1.89
+random +-12 #2                  5.69                  2.83
+
+12-band: naive Q = 1.713
+corrected EQ uses Q = 1.904 (bandwidth scale chosen by worst case)
+case                naive max err dB  corrected max err dB
+all +12                         7.01                  1.92
+zigzag +-12                     5.50                  1.93
+smile                           2.00                  0.92
+one band +12                    2.58                  0.99
+random +-12 #0                  3.67                  1.62
+random +-12 #1                  3.80                  0.92
+random +-12 #2                  3.61                  1.31

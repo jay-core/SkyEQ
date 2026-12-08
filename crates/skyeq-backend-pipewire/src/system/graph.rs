@@ -1,0 +1,257 @@
+//! What SkyEQ knows about PipeWire's graph (card R-3): the outputs, their
+//! devices and routes, and the links. Filled by the registry listener, read
+//! by the routing rules and to tell the window where the sound goes.
+
+use std::collections::HashMap;
+
+use skyeq_backend_api::DeviceKind;
+
+/// An output (a node of class `Audio/Sink`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Sink {
+    /// `node.name`: stable across restarts.
+    pub(crate) name: String,
+    /// `node.description`.
+    pub(crate) description: String,
+    /// The device behind it; `None` for a virtual output.
+    pub(crate) device: Option<u32>,
+    /// `card.profile.device`: which of the device's routes is its own.
+    pub(crate) profile_device: Option<i32>,
+}
+
+/// A device's active route (speakers, headphone jack, HDMI …).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Route {
+    /// `name`, as `[Out] Headphones` or `analog-output-headphones`.
+    pub(crate) name: String,
+    /// `description`, as `Headphones`.
+    pub(crate) description: String,
+    /// The profile device it belongs to.
+    pub(crate) profile_device: i32,
+}
+
+/// An audio device.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Device {
+    /// `device.api`: `alsa`, `bluez5` …
+    pub(crate) api: Option<String>,
+    /// `device.bus`: `pci`, `usb`, `bluetooth` …
+    pub(crate) bus: Option<String>,
+    /// `device.form-factor`: `headphone`, `headset`, `speaker` …
+    pub(crate) form_factor: Option<String>,
+    /// Its active output routes.
+    pub(crate) routes: Vec<Route>,
+}
+
+/// Where SkyEQ's sound goes, as the window shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputInfo {
+    /// Identity: the output's name, and its route if it has one. The same
+    /// headphones on the same jack give the same identity after a reboot.
+    pub id: String,
+    /// Words for the status line, as `Headphones`.
+    pub label: String,
+    /// What kind of output it is, as far as the system says.
+    pub kind: DeviceKind,
+}
+
+/// The graph, as far as SkyEQ needs it.
+#[derive(Debug, Default)]
+pub(crate) struct Graph {
+    /// Outputs, by node id.
+    pub(crate) sinks: HashMap<u32, Sink>,
+    /// Devices, by id.
+    pub(crate) devices: HashMap<u32, Device>,
+    /// Links, by id: (output node, input node).
+    pub(crate) links: HashMap<u32, (u32, u32)>,
+}
+
+impl Graph {
+    /// True if `name` is a real output: one with a device behind it.
+    pub(crate) fn real(&self, name: &str) -> bool {
+        self.sinks
+            .values()
+            .any(|s| s.name == name && s.device.is_some())
+    }
+
+    /// The node ids `node` sends to.
+    pub(crate) fn peers(&self, node: u32) -> Vec<u32> {
+        let mut peers: Vec<u32> = self
+            .links
+            .values()
+            .filter(|(from, _)| *from == node)
+            .map(|(_, to)| *to)
+            .collect();
+        peers.sort_unstable();
+        peers.dedup();
+        peers
+    }
+
+    /// Where `node` (SkyEQ's playback stream) sends its sound.
+    pub(crate) fn output_of(&self, node: u32) -> Option<OutputInfo> {
+        let sink = self
+            .peers(node)
+            .into_iter()
+            .find_map(|p| self.sinks.get(&p))?;
+        let device = sink.device.and_then(|d| self.devices.get(&d));
+        let route = device.and_then(|d| {
+            d.routes
+                .iter()
+                .find(|r| Some(r.profile_device) == sink.profile_device)
+        });
+        let kind = kind(device, route.map(|r| r.name.as_str()));
+        let (id, label) = match route {
+            Some(r) => (format!("{}#{}", sink.name, r.name), r.description.clone()),
+            None => (sink.name.clone(), sink.description.clone()),
+        };
+        Some(OutputInfo { id, label, kind })
+    }
+}
+
+/// What kind of output a device and route are, from what the system says.
+pub(crate) fn kind(device: Option<&Device>, route: Option<&str>) -> DeviceKind {
+    let has = |value: Option<&str>, words: &[&str]| {
+        value.is_some_and(|v| {
+            let v = v.to_ascii_lowercase();
+            words.iter().any(|w| v.contains(w))
+        })
+    };
+    let api = device.and_then(|d| d.api.as_deref());
+    let bus = device.and_then(|d| d.bus.as_deref());
+    if has(api, &["bluez"]) || has(bus, &["bluetooth"]) {
+        DeviceKind::Bluetooth
+    } else if has(bus, &["usb"]) {
+        DeviceKind::Usb
+    } else if has(route, &["hdmi", "displayport"]) {
+        DeviceKind::Display
+    } else if has(route, &["headphone", "headset"]) {
+        DeviceKind::Headphones
+    } else if has(route, &["speaker"]) {
+        DeviceKind::BuiltIn
+    } else {
+        DeviceKind::Other
+    }
+}
+
+/// The `name` in a default-output value such as `{"name":"alsa_output.x"}`.
+/// `None` for anything else.
+pub(crate) fn name_in(value: &str) -> Option<String> {
+    let rest = value.trim().strip_prefix('{')?.trim_start();
+    let rest = rest.strip_prefix("\"name\"")?.trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    let mut chars = rest.strip_prefix('"')?.chars();
+    let mut name = String::new();
+    loop {
+        match chars.next()? {
+            '"' => break,
+            '\\' => name.push(chars.next()?),
+            c => name.push(c),
+        }
+    }
+    let tail = chars.as_str().trim_start();
+    (tail.starts_with('}') || tail.starts_with(',')).then_some(name)
+}
+
+/// A default-output value naming `name`.
+pub(crate) fn name_value(name: &str) -> String {
+    let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("{{\"name\":\"{escaped}\"}}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(api: &str, bus: &str) -> Device {
+        Device {
+            api: Some(api.to_owned()),
+            bus: Some(bus.to_owned()),
+            ..Device::default()
+        }
+    }
+
+    #[test]
+    fn kinds_follow_what_the_system_says() {
+        let pci = device("alsa", "pci");
+        assert_eq!(
+            kind(Some(&pci), Some("[Out] Headphones")),
+            DeviceKind::Headphones
+        );
+        assert_eq!(
+            kind(Some(&pci), Some("analog-output-speaker")),
+            DeviceKind::BuiltIn
+        );
+        assert_eq!(kind(Some(&pci), Some("[Out] HDMI1")), DeviceKind::Display);
+        assert_eq!(
+            kind(Some(&pci), Some("analog-output-lineout")),
+            DeviceKind::Other
+        );
+        let bt = device("bluez5", "bluetooth");
+        assert_eq!(kind(Some(&bt), None), DeviceKind::Bluetooth);
+        let usb = device("alsa", "usb");
+        assert_eq!(
+            kind(Some(&usb), Some("analog-output-headphones")),
+            DeviceKind::Usb
+        );
+        assert_eq!(kind(None, None), DeviceKind::Other);
+    }
+
+    #[test]
+    fn default_output_values_round_trip() {
+        assert_eq!(
+            name_in(r#"{"name":"alsa_output.x"}"#).as_deref(),
+            Some("alsa_output.x")
+        );
+        assert_eq!(name_in(r#"{ "name" : "a\"b" }"#).as_deref(), Some("a\"b"));
+        assert_eq!(name_in("alsa_output.x"), None);
+        assert_eq!(name_in(r#"{"name":"cut"#), None);
+        let odd = "odd \"name\\";
+        assert_eq!(name_in(&name_value(odd)).as_deref(), Some(odd));
+    }
+
+    #[test]
+    fn the_output_is_where_the_link_goes() {
+        let mut g = Graph::default();
+        g.devices.insert(
+            50,
+            Device {
+                routes: vec![Route {
+                    name: "[Out] Headphones".to_owned(),
+                    description: "Headphones".to_owned(),
+                    profile_device: 3,
+                }],
+                ..device("alsa", "pci")
+            },
+        );
+        g.sinks.insert(
+            58,
+            Sink {
+                name: "alsa_output.card".to_owned(),
+                description: "Speaker + Headphones".to_owned(),
+                device: Some(50),
+                profile_device: Some(3),
+            },
+        );
+        g.sinks.insert(
+            90,
+            Sink {
+                name: "skyeq_sink".to_owned(),
+                ..Sink::default()
+            },
+        );
+        assert!(g.real("alsa_output.card"));
+        assert!(!g.real("skyeq_sink"));
+        assert_eq!(g.output_of(7), None);
+        // Two links (left and right) to the same output.
+        g.links.insert(100, (7, 58));
+        g.links.insert(101, (7, 58));
+        assert_eq!(
+            g.output_of(7),
+            Some(OutputInfo {
+                id: "alsa_output.card#[Out] Headphones".to_owned(),
+                label: "Headphones".to_owned(),
+                kind: DeviceKind::Headphones,
+            })
+        );
+    }
+}
