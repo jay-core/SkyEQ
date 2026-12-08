@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: "1.100.1"
+  RUSTUP_TOOLCHAIN: "1.100.1"
+  QT_VERSION: "6.11.3"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux · tools/check.sh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: System packages (PipeWire, libclang, OpenGL)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpipewire-0.3-dev libclang-dev clang pkg-config \
+            libgl-dev libegl-dev libxkbcommon-dev libfontconfig1-dev
+
+      - name: Qt cache
+        uses: actions/cache@v4
+        with:
+          path: ~/Qt
+          key: qt-linux-${{ env.QT_VERSION }}
+
+      - name: Qt ${{ env.QT_VERSION }}
+        run: |
+          qt="$HOME/Qt/$QT_VERSION/gcc_64"
+          if [ ! -x "$qt/bin/qmake6" ]; then
+            pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$HOME/Qt"
+          fi
+          echo "QMAKE=$qt/bin/qmake6" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$qt/lib" >> "$GITHUB_ENV"
+
+      - name: Rust ${{ env.RUST_VERSION }} and the cross targets
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal \
+            --component clippy,rustfmt \
+            --target x86_64-pc-windows-msvc,x86_64-pc-windows-gnu,aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios
+          rustc --version
+
+      - name: Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-linux-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-linux-${{ env.RUST_VERSION }}-
+
+      - name: tools/check.sh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: tools/check.sh
+
+  windows:
+    name: Windows · tests and C ABI
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
+          rustc --version
+
+      - name: Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-windows-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-windows-${{ env.RUST_VERSION }}-
+
+      - name: Clippy (OS-agnostic crates, all lints as errors)
+        run: cargo clippy --workspace --exclude skyeq-qt --exclude skyeq-backend-pipewire --all-targets -- -D warnings
+
+      - name: Tests (OS-agnostic crates, the same-bits test included)
+        run: cargo test --workspace --exclude skyeq-qt --exclude skyeq-backend-pipewire --no-fail-fast
+
+      - name: C ABI from C (include/skyeq.h, card R-5)
+        run: |
+          touch crates/skyeq-ffi/src/lib.rs
+          native=$(cargo rustc -p skyeq-ffi --lib --crate-type staticlib -- --print native-static-libs 2>&1 \
+            | sed -n 's/.*native-static-libs: //p' | tail -1)
+          echo "system libraries: $native"
+          libs=()
+          for l in $native; do
+            case "$l" in /*) ;; *) libs+=("$l") ;; esac
+          done
+          clang -std=c11 -Wall -Wextra -Werror -D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll \
+            -Iinclude crates/skyeq-ffi/tests/c/abi.c target/debug/skyeq_ffi.lib "${libs[@]}" -o abi.exe
+          ./abi.exe
