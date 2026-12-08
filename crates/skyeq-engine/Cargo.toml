@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 skyeq-core.workspace = true
+# Portable maths: the same bits on every system (card R-10).
+libm.workspace = true
 toml.workspace = true
 
 [lints]

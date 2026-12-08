@@ -4,6 +4,10 @@
 //! same speaker, and is measured again: the speaker with its correction is
 //! flat within 1 dB from 60 Hz to 12 kHz, in the graphic editor and in
 //! Parametric.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests build their signals with std maths; product code uses libm (card R-10)"
+)]
 
 use std::time::SystemTime;
 

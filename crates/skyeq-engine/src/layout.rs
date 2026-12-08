@@ -83,8 +83,8 @@ impl Layout {
         let k = f64::from(u32::try_from(index).unwrap_or(0));
         match self {
             // n = index − 17, so index 17 is 1 kHz.
-            Self::Bands31 => 1000.0 * 10_f64.powf((k - 17.0) / 10.0),
-            Self::Bands12 => 20.0 * 1000_f64.powf((k + 0.5) / 12.0),
+            Self::Bands31 => 1000.0 * libm::pow(10.0, (k - 17.0) / 10.0),
+            Self::Bands12 => 20.0 * libm::pow(1000.0, (k + 0.5) / 12.0),
         }
     }
 
@@ -132,11 +132,11 @@ impl Bands for Layout {
     }
 
     fn nearest(self, freq: Hertz) -> usize {
-        let target = freq.get().ln();
+        let target = libm::log(freq.get());
         (0..self.count())
             .min_by(|&a, &b| {
-                let da = (self.centre_hz(a).ln() - target).abs();
-                let db = (self.centre_hz(b).ln() - target).abs();
+                let da = (libm::log(self.centre_hz(a)) - target).abs();
+                let db = (libm::log(self.centre_hz(b)) - target).abs();
                 da.total_cmp(&db)
             })
             .unwrap_or(0)

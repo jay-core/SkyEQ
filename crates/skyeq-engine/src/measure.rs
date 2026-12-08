@@ -82,7 +82,7 @@ fn rise(x: f64) -> f64 {
     } else if x <= 0.0 {
         0.0
     } else {
-        0.5 - 0.5 * (PI * x).cos()
+        0.5 - 0.5 * libm::cos(PI * x)
     }
 }
 
@@ -111,13 +111,13 @@ impl Sweep {
         if f1 >= f2 || f2 >= 0.5 * fs || t < SHORTEST_S {
             return Err(MeasureError::Band);
         }
-        let l = t / (f2 / f1).ln();
+        let l = t / libm::log(f2 / f1);
         let n = count(t * fs);
         let (fade_in, fade_out) = (FADE_IN_S * fs, FADE_OUT_S * fs);
         let signal = (0..n)
             .map(|i| {
                 let time = real(i) / fs;
-                let x = (2.0 * PI * f1 * l * ((time / l).exp() - 1.0)).sin();
+                let x = libm::sin(2.0 * PI * f1 * l * (libm::exp(time / l) - 1.0));
                 x * rise(real(i) / fade_in) * rise(real(n - 1 - i) / fade_out)
             })
             .collect();
@@ -125,7 +125,7 @@ impl Sweep {
             rate: fs,
             low: f1,
             high: f2,
-            before: BEFORE_MAX_S.min(0.5 * l * 2_f64.ln()),
+            before: BEFORE_MAX_S.min(0.5 * l * libm::log(2.0)),
             signal,
         })
     }
@@ -256,7 +256,7 @@ impl Sweep {
         let (mut re, mut im) = padded(&ir, m);
         fft.run(&mut re, &mut im);
         let spacing = self.rate / real(m);
-        let half = 2_f64.powf(0.5 / fraction.max(1.0));
+        let half = libm::pow(2.0, 0.5 / fraction.max(1.0));
         Ok(points
             .iter()
             .map(|&hz| {
@@ -269,7 +269,7 @@ impl Sweep {
                     .zip(im.get(lo..=hi).unwrap_or_default())
                     .fold((0.0, 0.0), |(s, c), (r, i)| (s + r * r + i * i, c + 1.0));
                 if bins > 0.0 {
-                    10.0 * (sum / bins).log10()
+                    10.0 * libm::log10(sum / bins)
                 } else {
                     f64::NEG_INFINITY
                 }

@@ -70,7 +70,7 @@ pub struct Naive;
 #[must_use]
 pub fn grid_freq(index: usize) -> f64 {
     let i = f64::from(u32::try_from(index).unwrap_or(0));
-    20.0 * 1000_f64.powf(i / 240.0)
+    20.0 * libm::pow(1000.0, i / 240.0)
 }
 
 /// Grid point `index` as a frequency (`None` only if out of `Hertz` range,

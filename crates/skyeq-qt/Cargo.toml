@@ -18,6 +18,8 @@ skyeq-app.workspace = true
 # Listen's audio output on Linux (card R-1). skyeq-qt is built on the host only.
 skyeq-backend-pipewire.workspace = true
 skyeq-backend-api.workspace = true
+# Portable maths: the same bits on every system (card R-10).
+libm.workspace = true
 # Rust ↔ Qt (card R-1). Versions pinned in Cargo.lock.
 cxx = "1.0"
 cxx-qt = "0.10"

@@ -81,14 +81,14 @@ impl Points {
         let (Some(lo), Some(hi)) = (centres.first(), centres.last()) else {
             return Self::at(core::iter::empty(), target, rate);
         };
-        let (lo, hi) = (lo.get().ln(), hi.get().ln());
+        let (lo, hi) = (libm::log(lo.get()), libm::log(hi.get()));
         let steps = PER_BAND * u32::try_from(centres.len().saturating_sub(1)).unwrap_or(0);
         let span = f64::from(steps.max(1));
         let freqs = (0..=steps).map(|k| {
             if k == steps {
-                hi.exp()
+                libm::exp(hi)
             } else {
-                (lo + (hi - lo) * f64::from(k) / span).exp()
+                libm::exp(lo + (hi - lo) * f64::from(k) / span)
             }
         });
         Self::at(freqs, target, rate)

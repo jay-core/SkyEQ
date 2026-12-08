@@ -167,8 +167,8 @@ fn fnv(values: impl Iterator<Item = f64>) -> u64 {
 /// Hashes of every gain, width and achieved point the solver gives for the
 /// E2 cases at 48 kHz (P1-6: golden-file hashes catch any change in results).
 const GOLDEN: [(Layout, u64); 2] = [
-    (Layout::Bands31, 0x7be2_cce6_26b9_f773),
-    (Layout::Bands12, 0x964b_4a64_f6f5_b4c3),
+    (Layout::Bands31, 0x6ee5_b52b_dfad_511b),
+    (Layout::Bands12, 0xe643_2d2d_1923_43f4),
 ];
 
 #[test]

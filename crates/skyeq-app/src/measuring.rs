@@ -168,7 +168,7 @@ impl Plan {
     /// What to play, mono: the silence, then each sweep and its gap.
     #[must_use]
     pub fn signal(&self) -> Vec<f32> {
-        let level = 10_f64.powf(LEVEL_DBFS / 20.0);
+        let level = libm::pow(10.0, LEVEL_DBFS / 20.0);
         let period = self.period();
         let mut out = vec![0.0_f32; period * (SWEEPS + 1)];
         for k in 1..=SWEEPS {
@@ -196,7 +196,7 @@ impl Plan {
     fn points(&self) -> Vec<f64> {
         let (low, high) = (self.sweep.low(), self.sweep.high());
         (0..=480_u32)
-            .map(|k| low * 2_f64.powf(f64::from(k) / PER_OCTAVE))
+            .map(|k| low * libm::pow(2.0, f64::from(k) / PER_OCTAVE))
             .take_while(|&f| f <= high)
             .collect()
     }
@@ -237,9 +237,9 @@ impl Plan {
                 let power: f64 = sweeps
                     .iter()
                     .filter_map(|s| s.get(i))
-                    .map(|d| 10_f64.powf(d / 10.0))
+                    .map(|d| libm::pow(10.0, d / 10.0))
                     .sum();
-                10.0 * (power / real(SWEEPS)).log10()
+                10.0 * libm::log10(power / real(SWEEPS))
             })
             .collect();
         let (low, high) = self.band();

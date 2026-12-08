@@ -200,7 +200,7 @@ impl ListenState {
 
 /// A gain in dB (silence shows as −200 dB).
 fn db(gain: f64) -> f64 {
-    20.0 * gain.max(1e-10).log10()
+    20.0 * libm::log10(gain.max(1e-10))
 }
 
 /// The meter line for one report.

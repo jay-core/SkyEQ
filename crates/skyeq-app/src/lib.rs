@@ -28,6 +28,13 @@
 //! Version 0.2 implements the session, the log and undo, the studio and the
 //! EQ panel's model; the other models follow with their parts of the window.
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "tests build their signals with std maths; product code uses libm (card R-10)"
+    )
+)]
 
 pub mod command;
 pub mod corrections;

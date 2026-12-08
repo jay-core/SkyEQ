@@ -21,6 +21,13 @@
 //!
 //! Phase 1 holds declarations only.
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "tests build their signals with std maths; product code uses libm (card R-10)"
+    )
+)]
 #![expect(
     dead_code,
     reason = "Phase 1 declares fields only; the P2 definitions read every one, and this line then fails the build until removed"
