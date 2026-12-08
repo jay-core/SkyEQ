@@ -37,7 +37,7 @@ pub(crate) fn entry(exe: &Path) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nName=SkyEQ\n\
          Comment=System-wide equalizer, started in the tray\n\
-         Exec={} --tray\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+         Exec={} --tray\nIcon=skyeq\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
         exec_argument(exe)
     )
 }
