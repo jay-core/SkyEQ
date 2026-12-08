@@ -1,0 +1,20 @@
+[package]
+name = "skyeq-backend-coreaudio"
+description = "SkyEQ on macOS (card R-13): the system-wide sound through a Core Audio process tap, and Listen's and Measure's streams."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+skyeq-backend-api.workspace = true
+skyeq-core.workspace = true
+
+[build-dependencies]
+# Compiles src/coreaudio.m with the command-line tools' clang (D37). Already
+# in Cargo.lock through the Qt build tools: nothing new is downloaded.
+cc = "1.13"
+
+[lints]
+workspace = true

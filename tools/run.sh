@@ -9,8 +9,9 @@
 #   tools/run.sh --shots DIR     the same for every state of docs/07 §8, one
 #                                PNG each in DIR (card R-4)
 # On the Mac the window runs from target/<profile>/SkyEQ.app, a small bundle
-# beside the build, because macOS shows an app's own icon in the Dock only
-# for a program inside an app bundle (card R-11).
+# beside the build, opened by macOS itself: the Dock shows SkyEQ's icon
+# (card R-11), and macOS asks for SkyEQ, not Terminal, to hear the apps
+# (card R-13).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -65,11 +66,15 @@ elif [ "$(uname)" = Darwin ]; then
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>SkyEQ listens through a microphone only while you measure your speakers or headphones.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>SkyEQ equalises the sound your apps play. It reads that sound only to process it, and never records or keeps it.</string>
 </dict>
 </plist>
 EOF
     ln -f "$bin" "$app/Contents/MacOS/skyeq"
-    exec "$app/Contents/MacOS/skyeq" ${args[@]+"${args[@]}"}
+    if [ -t 1 ]; then
+        exec open -n -W --stdout "$(tty)" --stderr "$(tty)" "$app" --args ${args[@]+"${args[@]}"}
+    fi
+    exec open -n -W "$app" --args ${args[@]+"${args[@]}"}
 else
     exec "$bin" ${args[@]+"${args[@]}"}
 fi

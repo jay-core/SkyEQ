@@ -33,6 +33,7 @@ cat > "$app/Contents/Info.plist" <<EOF
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>SkyEQ listens through a microphone only while you measure your speakers or headphones.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>SkyEQ equalises the sound your apps play. It reads that sound only to process it, and never records or keeps it.</string>
 </dict>
 </plist>
 EOF

@@ -318,7 +318,7 @@ impl qobject::EqPanel {
             .map_or((SampleRate::Hz48000, Source::Noise), |t| {
                 (t.rate, Source::Track(Arc::clone(&t.samples)))
             });
-        let (chain, playback) = if self.rust().system.live() {
+        let (chain, playback) = if self.rust().system.live() && platform::LISTEN_INTO_OUTPUT {
             let mut dry = listen::Dry::new(source);
             let target = Target {
                 name: platform::SINK.to_owned(),

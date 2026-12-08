@@ -17,6 +17,7 @@ members = [
     "crates/skyeq-cli",
     "crates/skyeq-qt",
     "crates/skyeq-backend-pipewire",
+    "crates/skyeq-backend-coreaudio",
 ]
 
 [workspace.package]
@@ -36,6 +37,7 @@ skyeq-engine = { path = "crates/skyeq-engine" }
 skyeq-backend-api = { path = "crates/skyeq-backend-api" }
 skyeq-app = { path = "crates/skyeq-app" }
 skyeq-backend-pipewire = { path = "crates/skyeq-backend-pipewire" }
+skyeq-backend-coreaudio = { path = "crates/skyeq-backend-coreaudio" }
 # SkyEQ TOML presets (card R-2). Already in Cargo.lock through the Qt build
 # tools, so nothing new was downloaded for it.
 toml = "1.2.3"

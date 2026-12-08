@@ -330,12 +330,34 @@ impl qobject::EqPanel {
             SystemReport::Output(info) => self.moved_to(info),
             SystemReport::Default(on) => self.as_mut().rust_mut().system.is_default = on,
             SystemReport::Outputs(list) => self.as_mut().rust_mut().system.choices = list,
+            SystemReport::Rate(_) => self.restart_output(),
             SystemReport::GaveUp(why) => {
                 let kept = self.as_mut().rust_mut().system.set_switch(false);
                 let note = kept.unwrap_or_else(|| format!("System-wide turned off: {why}"));
                 self.as_mut().rust_mut().notice = Some(note);
             }
         }
+    }
+
+    /// The output now runs at another rate: SkyEQ's output starts again,
+    /// rendered for it, with the System-wide switch as it was (card R-13).
+    fn restart_output(mut self: Pin<&mut Self>) {
+        if let Some(r) = self.as_mut().rust_mut().system.running.take() {
+            r.system.stop();
+        }
+        let started = start(&mut self.as_mut().rust_mut().studio);
+        let state = &mut self.as_mut().rust_mut().system;
+        match started {
+            Ok(running) => {
+                if state.settings.system_wide {
+                    running.system.set_default(true);
+                }
+                state.running = Some(running);
+                state.problem = None;
+            }
+            Err(why) => state.problem = Some(why),
+        }
+        self.refresh();
     }
 
     /// The sound moved to `info`: the old output's sound is kept, the new

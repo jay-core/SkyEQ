@@ -743,6 +743,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "skyeq-backend-coreaudio"
+version = "1.0.0"
+dependencies = [
+ "cc",
+ "skyeq-backend-api",
+ "skyeq-core",
+]
+
+[[package]]
 name = "skyeq-backend-pipewire"
 version = "1.0.0"
 dependencies = [
@@ -798,6 +807,7 @@ dependencies = [
  "serde_json",
  "skyeq-app",
  "skyeq-backend-api",
+ "skyeq-backend-coreaudio",
  "skyeq-backend-pipewire",
  "skyeq-core",
  "skyeq-engine",

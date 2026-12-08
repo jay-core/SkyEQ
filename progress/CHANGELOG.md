@@ -3,6 +3,27 @@
 One entry per app version (card R-1). Each entry says what you can try, what is measured,
 and what is not there yet. Run it with `tools/run.sh`.
 
+## P6b-2/3 — system-wide sound on the Mac, through Apple's audio tap (2026-12-08, card R-13, D42)
+
+**Built.** On macOS 14.2 and later, System-wide equalises every app's sound on the
+default output, with nothing installed.
+
+- The first time, macOS asks to let SkyEQ "record this computer's audio". SkyEQ reads
+  the sound only to process it.
+- SkyEQ follows the default output. Picking an output in SkyEQ makes it the default.
+  Each output keeps its own sound.
+- Off, quitting or a crash give the apps' sound back at once. The volume keys stay on
+  your output.
+- Listen and Measure play on the Mac. Measure uses the microphone.
+- Not yet: start at login on the Mac (stage 4).
+
+| Check | Target | Measured | |
+|---|---|---|---|
+| Kinds of output, supported rates | as Sound settings says them; 44.1 to 192 kHz | as expected | pass |
+| This Mac's outputs | each read back whole: id, UID, name, rate; SkyEQ's own never listed | as expected | pass |
+| The permission | macOS asks for SkyEQ (not Terminal) to hear the apps | tccd log: `kTCCServiceAudioCapture` for `io.github.jay-core.skyeq.dev` | pass |
+| Your listening test | the EQ heard on every app | waiting for you | — |
+
 ## 1.0 — overwrite presets with one way back; Save leads to Presets; a simpler window (2026-12-08, card R-12, D41)
 
 **Done.**

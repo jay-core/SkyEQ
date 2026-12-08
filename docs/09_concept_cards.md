@@ -1796,6 +1796,73 @@ original, with no history to manage.
 - Neither is a preset folder of its own: a file there that matches no preset is reported
   and skipped.
 
+## R-13 · macOS, part two: system-wide sound through Apple's audio tap (P6b stages 2–3)
+
+**Status: Approved 2026-12-08 (D42):** you chose the audio tap over R-7's driver.
+
+**1. Concept.**
+
+- **The door.** A Core Audio process tap (macOS 14.2 and later) replaces R-7's HAL
+  driver (M2). The tap takes every app's sound to the default output, with SkyEQ's own
+  sound left out so it never hears itself. While SkyEQ reads it, the sound is muted at
+  the output.
+- **The stream.** The tap and the real output form a private aggregate device, which
+  no other app sees. Its audio callback hands each block to the same Rust chain as on
+  Linux, which plays the result on that output.
+- **Off, quitting or a crash** end the tap, and the apps play straight to the output
+  again at once. Nothing is installed, and the default output is never changed behind
+  your back.
+- **Following the output.** The new crate `skyeq-backend-coreaudio` looks at the outputs
+  five times a second:
+  - The tap moves when the default output changes.
+  - Picking an output in SkyEQ makes it the default, as Sound settings does.
+  - Each output keeps its own sound, as on Linux.
+  - An output at another rate than the chain makes the window start SkyEQ's output
+    again at that rate. A rate SkyEQ does not play at is said, and System-wide turns
+    off.
+- **Listen and Measure** play through Apple's output unit, which converts the rate.
+  Listen uses its own chain, because SkyEQ's sound is left out of the tap. Measure
+  records the microphone through the same unit; macOS cannot record an output's
+  monitor.
+- **Code.** The Core Audio calls are one Objective-C file, compiled by the command-line
+  tools' clang (D37). The class that describes a tap exists only in Objective-C. Rust
+  reaches the file through a few C functions; all `unsafe` is in one module.
+
+**2. Why.**
+
+- No install, no admin password, and no restart of the audio service.
+- The volume keys stay on the real output.
+- A crash can never leave the Mac silent.
+- The tap runs on the output's own clock, and Apple corrects drift. A driver runs on
+  an invented clock that has to be matched to the output.
+
+**3. Reliable and predictable.**
+
+- The tap is Apple's API.
+- It is muted only while SkyEQ reads it, so SkyEQ stopping in any way gives the sound
+  back.
+- SkyEQ's own process is left out by its Core Audio process id. If that id cannot be
+  read, the tap is refused rather than risk a feedback loop.
+- If macOS has not allowed SkyEQ to hear the apps (System Audio Recording), the tap
+  gives silence. If it gives only silence for 3 seconds while another app plays, in its
+  first 12 seconds, System-wide turns off and says where to allow it.
+- The audio callback does no allocation and takes no lock. It converts the output's
+  layout (mono, stereo, more channels, separate buffers) to and from interleaved
+  stereo.
+- Tests cover:
+  - the kinds of output;
+  - the supported rates;
+  - every listed output read back whole.
+
+**4. Beyond other EQs.** eqMac and SoundSource need a driver installed with your
+password. SkyEQ needs none, and its sound on the Mac is the same tested chain, bit for
+bit, as on Linux.
+
+**5. Open.**
+
+- Start at login on the Mac (stage 4, a LaunchAgent).
+- A soak test on this Mac.
+
 ## Approval log
 
 | Card | Status | Date |
@@ -1828,3 +1895,4 @@ original, with no history to manage.
 | R-10 macOS, part one: one result on every system, and the window on the Mac | **Approved** (D38) | 2026-12-08 |
 | R-11 The app icon and the tray glyph, per system | **Approved** (D40) | 2026-12-08 |
 | R-12 Presets you can overwrite with one way back; a simpler window | **Approved** (D41) | 2026-12-08 |
+| R-13 macOS, part two: system-wide sound through Apple's audio tap | **Approved** (D42) | 2026-12-08 |

@@ -79,4 +79,8 @@ pub enum Report {
     GaveUp(String),
     /// The outputs you can pick, as they are now.
     Outputs(Vec<OutputChoice>),
+    /// The output runs at this rate (Hz) now, not the one the chain was
+    /// started for: the window starts SkyEQ's output again at this rate.
+    /// Only macOS sends it (card R-13); PipeWire converts the rate itself.
+    Rate(u32),
 }

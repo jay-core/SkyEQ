@@ -4,7 +4,7 @@
 //! | System | Audio | Settings folder | Start at login |
 //! |---|---|---|---|
 //! | Linux | PipeWire (`skyeq-backend-pipewire`) | `~/.config/skyeq` | the autostart file |
-//! | macOS | not built yet (P6b stage 3) | `~/Library/Application Support/SkyEQ` | not built yet (P6b stage 4) |
+//! | macOS | a Core Audio process tap (`skyeq-backend-coreaudio`, card R-13) | `~/Library/Application Support/SkyEQ` | not built yet (P6b stage 4) |
 //! | Windows | not built yet (P7b) | `%APPDATA%\SkyEQ` | not built yet (P7b) |
 //!
 //! Where the audio is not built, every call says so and the window shows
@@ -18,12 +18,18 @@ pub(crate) use skyeq_backend_api::host::{OutputChoice, OutputInfo, Report, Sourc
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{
-    Playback, SINK, System, graph_rate, play, record, settings_dir, start, start_at_login,
+    LISTEN_INTO_OUTPUT, Playback, SINK, System, graph_rate, play, record, settings_dir, start,
+    start_at_login,
 };
 #[cfg(target_os = "macos")]
-pub(crate) use macos::settings_dir;
-#[cfg(not(target_os = "linux"))]
-pub(crate) use unbuilt::{Playback, SINK, System, graph_rate, play, record, start, start_at_login};
+pub(crate) use macos::{
+    LISTEN_INTO_OUTPUT, Playback, SINK, System, graph_rate, play, record, settings_dir, start,
+    start_at_login,
+};
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(crate) use unbuilt::{
+    LISTEN_INTO_OUTPUT, Playback, SINK, System, graph_rate, play, record, start, start_at_login,
+};
 #[cfg(target_os = "windows")]
 pub(crate) use windows::settings_dir;
 
@@ -59,6 +65,10 @@ mod linux {
 
     /// SkyEQ's output's name, which Listen plays into while it runs.
     pub(crate) const SINK: &str = system::SINK_NAME;
+
+    /// Listen plays dry into SkyEQ's output while it runs, so its chain
+    /// processes it.
+    pub(crate) const LISTEN_INTO_OUTPUT: bool = true;
 
     /// A PipeWire error, in the status line's words.
     fn text(e: &backend::StreamError) -> String {
@@ -121,12 +131,69 @@ mod linux {
     }
 }
 
-/// The Mac's own places.
+/// macOS: a Core Audio process tap (card R-13).
 #[cfg(target_os = "macos")]
 mod macos {
     use std::path::{Path, PathBuf};
 
-    use super::{env_dir, under, xdg_config_home};
+    use skyeq_backend_coreaudio as backend;
+
+    pub(crate) use backend::system::System;
+    pub(crate) use backend::{Playback, Recording};
+
+    use super::{Source, Target, env_dir, under, xdg_config_home};
+
+    /// Never used: Listen plays through its own chain (see below).
+    pub(crate) const SINK: &str = "";
+
+    /// SkyEQ's own sound is left out of the tap, so it never hears itself:
+    /// Listen plays through its own chain to the output instead.
+    pub(crate) const LISTEN_INTO_OUTPUT: bool = false;
+
+    /// Start at login is P6b stage 4.
+    pub(crate) fn start_at_login(_exe: &Path, _on: bool) -> Result<(), String> {
+        Err("not built for macOS yet".to_owned())
+    }
+
+    /// Plays `fill`'s stereo samples at `rate` Hz to `target`, or to the
+    /// default output.
+    pub(crate) fn play<F>(
+        _name: &str,
+        rate: u32,
+        target: Option<Target>,
+        fill: F,
+    ) -> Result<Playback, String>
+    where
+        F: FnMut(&mut [f32]) + Send + 'static,
+    {
+        backend::play(rate, target, fill)
+    }
+
+    /// Records `source` at `rate` Hz, handing each buffer to `take`.
+    pub(crate) fn record<F>(
+        _name: &str,
+        rate: u32,
+        source: Source,
+        take: F,
+    ) -> Result<Recording, String>
+    where
+        F: FnMut(&[f32]) + Send + 'static,
+    {
+        backend::record(rate, source, take)
+    }
+
+    /// The rate the default output runs at, if SkyEQ plays at it.
+    pub(crate) fn graph_rate() -> Option<u32> {
+        backend::graph_rate()
+    }
+
+    /// Starts SkyEQ's output at `rate` Hz, running `effect` on every buffer.
+    pub(crate) fn start<F>(rate: u32, effect: F) -> Result<System, String>
+    where
+        F: FnMut(&mut [f32]) + Send + 'static,
+    {
+        backend::system::start(rate, effect)
+    }
 
     /// `~/Library/Application Support/SkyEQ`.
     pub(crate) fn settings_dir() -> PathBuf {
@@ -159,20 +226,17 @@ mod windows {
 }
 
 /// A system whose audio is not built yet: every call says so.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod unbuilt {
     use std::path::Path;
 
     use super::{Report, Source, Target};
 
     /// This system's name, as the window says it.
-    #[cfg(target_os = "macos")]
-    const SYSTEM: &str = "macOS";
-    /// This system's name, as the window says it.
     #[cfg(target_os = "windows")]
     const SYSTEM: &str = "Windows";
     /// This system's name, as the window says it.
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(not(target_os = "windows"))]
     const SYSTEM: &str = "this system";
 
     /// What the window shows in place of sound.
@@ -182,6 +246,9 @@ mod unbuilt {
 
     /// Never used: nothing plays here yet.
     pub(crate) const SINK: &str = "";
+
+    /// Never used: nothing plays here yet.
+    pub(crate) const LISTEN_INTO_OUTPUT: bool = false;
 
     /// A playback stream; none can start here yet.
     pub(crate) enum Playback {}
