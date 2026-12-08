@@ -12,7 +12,10 @@ use skyeq_engine::preset::Curve;
 
 use crate::command::{Command, CommandError, Editor, MAX_FILTERS, Macro, MacroValue, Module};
 use crate::log::{ActivityLog, Change, EntryId, LOG_CAP};
-use crate::state::{AbSide, State, ViewAction, ViewState, graphic_curve};
+use crate::state::{AbSide, Fitted, State, ViewAction, ViewState, graphic_curve};
+
+/// The preamp's lowest setting, dB below 0 (card R-14).
+pub const PREAMP_RANGE: f64 = 12.0;
 
 /// State, view state and log.
 #[derive(Clone, Debug, PartialEq)]
@@ -230,7 +233,16 @@ impl Session {
                     return Err(CommandError::TooManyFilters);
                 }
                 after.editor = Editor::Parametric;
+                after.fitted = matches!(now.sound.curve, Curve::Points(_)).then(|| Fitted {
+                    graphic: now.sound.curve.clone(),
+                    filters: list.clone(),
+                });
                 after.sound.curve = Curve::Parametric(list.clone());
+            }
+            Command::SetPreamp(db) => {
+                let held = db.get().clamp(-PREAMP_RANGE, 0.0);
+                after.sound.preamp = Decibels::try_new(held).unwrap_or(Decibels::ZERO);
+                after.sound.modified = true;
             }
             Command::Bypass(on) => after.bypass = *on,
             Command::SwitchAb => {
@@ -351,6 +363,7 @@ fn merge(first: &Command, next: &Command, after: &State) -> Option<Command> {
         (Command::SetMacro { which: a, .. }, Command::SetMacro { which: b, .. }) => {
             return (a == b).then(|| next.clone());
         }
+        (Command::SetPreamp(_), Command::SetPreamp(_)) => return Some(next.clone()),
         _ => {}
     }
     let mut bands = band_edit(first)?;
@@ -393,8 +406,16 @@ fn edit_filters(state: &mut State, command: &Command) -> Result<(), CommandError
 }
 
 /// Switches editor. A graphic curve enters Parametric only when flat: the
-/// studio turns any other into [`Command::ToParametric`] first.
+/// studio turns any other into [`Command::ToParametric`] first. Leaving
+/// Parametric with the filters it was fitted unchanged gives the graphic
+/// curve back.
 fn set_editor(state: &mut State, editor: Editor) -> Result<(), CommandError> {
+    if editor != Editor::Parametric
+        && let Some(fitted) = state.fitted.take()
+        && state.sound.curve == Curve::Parametric(fitted.filters)
+    {
+        state.sound.curve = fitted.graphic;
+    }
     if editor == Editor::Parametric && matches!(state.sound.curve, Curve::Points(_)) {
         let gains = state.sound.graphic_gains(graphic(state)?);
         if gains.iter().any(|g| g.abs() > 0.0) {

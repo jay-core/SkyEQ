@@ -7,6 +7,7 @@
 //! changes the sound.
 
 use skyeq_backend_api::DeviceId;
+use skyeq_core::filter::BandSpec;
 use skyeq_core::units::{Decibels, Unit};
 use skyeq_engine::layout::{Bands, Layout, Region};
 use skyeq_engine::preset::{Curve, Meta, Preset, PresetKind, SCHEMA_VERSION, SimLayers};
@@ -58,6 +59,21 @@ pub struct State {
     pub output: Option<DeviceId>,
     /// Bypass.
     pub bypass: bool,
+    /// The graphic curve Parametric's filters were fitted to, if it was
+    /// opened on one.
+    pub fitted: Option<Fitted>,
+}
+
+/// A graphic curve and the filters fitted to it when Parametric opened.
+/// While the filters are unchanged, a graphic editor opened again shows the
+/// curve itself, not the fit read back at the band centres, which can land a
+/// little off (+12.2 dB for +12) and double the scale.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fitted {
+    /// The graphic curve.
+    pub graphic: Curve,
+    /// The filters fitted to it.
+    pub filters: Vec<BandSpec>,
 }
 
 impl Sound {
@@ -129,6 +145,7 @@ impl State {
             editor: Editor::Graphic31,
             output: None,
             bypass: false,
+            fitted: None,
         }
     }
 }

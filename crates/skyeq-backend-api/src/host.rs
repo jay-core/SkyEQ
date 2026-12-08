@@ -101,9 +101,10 @@ pub enum Request {
     Quit,
 }
 
-/// The window's side of a backend's system-wide sound, the same on every
-/// system: what it asks, what it is told, and the dropouts so far. Each
-/// backend's `System` derefs to it (card R-13).
+/// A backend's running system-wide sound, as the window holds it on every
+/// system: what it asks, what it is told, the dropouts so far, and how its
+/// loop ends. Each backend's `System` is a link (card R-13). Dropping it
+/// ends the system-wide sound.
 pub struct Link {
     /// Hands a request to the backend's loop.
     post: Box<dyn Fn(Request) + Send>,
@@ -111,6 +112,8 @@ pub struct Link {
     reports: Receiver<Report>,
     /// Dropouts SkyEQ caused so far, counted by the loop.
     gaps: Arc<AtomicU32>,
+    /// Waits for the loop to end once it is asked to; taken when it is.
+    wait: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl core::fmt::Debug for Link {
@@ -123,16 +126,33 @@ impl core::fmt::Debug for Link {
 
 impl Link {
     /// A link that posts requests with `post`, reads reports from
-    /// `reports` and dropouts from `gaps`.
+    /// `reports` and dropouts from `gaps`, and on stopping waits for the
+    /// loop with `wait`.
     pub fn new(
         post: impl Fn(Request) + Send + 'static,
         reports: Receiver<Report>,
         gaps: Arc<AtomicU32>,
+        wait: impl FnOnce() + Send + 'static,
     ) -> Self {
         Self {
             post: Box::new(post),
             reports,
             gaps,
+            wait: Some(Box::new(wait)),
+        }
+    }
+
+    /// Ends the system-wide sound, so the apps play straight to the output
+    /// again, and waits for the loop.
+    pub fn stop(mut self) {
+        self.end();
+    }
+
+    /// Asks the loop to stop and waits for it, once.
+    fn end(&mut self) {
+        if let Some(wait) = self.wait.take() {
+            self.quit();
+            wait();
         }
     }
 
@@ -166,6 +186,12 @@ impl Link {
     }
 }
 
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,6 +210,7 @@ mod tests {
             },
             rx,
             Arc::clone(&gaps),
+            || {},
         );
         link.set_default(true);
         link.choose("speakers");
@@ -205,5 +232,29 @@ mod tests {
         assert_eq!(link.reports(), []);
         gaps.store(3, Ordering::Relaxed);
         assert_eq!(link.gaps(), 3);
+    }
+
+    #[test]
+    fn stopping_a_link_quits_and_waits_once() {
+        let posted = Arc::new(Mutex::new(Vec::new()));
+        let waited = Arc::new(AtomicU32::new(0));
+        let (_tx, rx) = mpsc::channel();
+        let link = Link::new(
+            {
+                let posted = Arc::clone(&posted);
+                move |r| posted.lock().unwrap().push(r)
+            },
+            rx,
+            Arc::new(AtomicU32::new(0)),
+            {
+                let waited = Arc::clone(&waited);
+                move || {
+                    waited.fetch_add(1, Ordering::Relaxed);
+                }
+            },
+        );
+        link.stop();
+        assert_eq!(*posted.lock().unwrap(), [Request::Quit]);
+        assert_eq!(waited.load(Ordering::Relaxed), 1);
     }
 }

@@ -1,4 +1,5 @@
 import QtQuick
+import SkyEQ.App
 
 Item {
     id: sb
@@ -15,11 +16,27 @@ Item {
                         : Store.layout === "param" ? Store.nodes.length + " filters"
                         : Store.layout === "spectrum" ? "Analyzer"
                         : "Simple")
-              + " · preamp " + Store.fmtDb(Store.preamp) + " dB"
+    }
+    Row {
+        id: pre
+        anchors.left: left.right
+        anchors.leftMargin: 20
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 24
+        Dial {
+            label: "Preamp"; value: Store.dial; from: -12; to: 12; step: 0.5
+            readout: Store.fmtDb(value) + " dB" + (value > 0 ? " · Lift" : "")
+            onPicked: (v) => EqPanel.setPreamp(v)
+        }
+        Dial {
+            label: "Bass"; value: Store.out.bass; from: 0; to: 10; step: 1; span: 80
+            readout: value > 0 ? "+" + value : "Off"
+            onPicked: (v) => EqPanel.setBass(v)
+        }
     }
     Mono {
-        x: left.x + left.implicitWidth + Math.max(24, (right.x - left.x - left.implicitWidth - implicitWidth) / 2)
-        visible: right.x - left.x - left.implicitWidth > implicitWidth + 48
+        x: pre.x + pre.implicitWidth + Math.max(24, (right.x - pre.x - pre.implicitWidth - implicitWidth) / 2)
+        visible: right.x - pre.x - pre.implicitWidth > implicitWidth + 48
         anchors.verticalCenter: parent.verticalCenter
         text: Store.screen === "simulate" ? "Click a card to apply"
             : Store.screen === "measure" ? "Measure plays straight to the output · Stop any time"

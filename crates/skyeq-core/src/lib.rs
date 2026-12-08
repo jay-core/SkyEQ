@@ -39,12 +39,14 @@
     )
 )]
 
+pub mod bass_boost;
 pub mod block;
 pub mod chain;
 pub mod equalizer;
 pub mod fade;
 pub mod filter;
 pub mod layers;
+pub mod lift;
 pub mod params;
 pub mod processor;
 pub mod protect;

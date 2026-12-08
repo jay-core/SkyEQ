@@ -141,6 +141,9 @@ pub enum Command {
     /// Switches to Parametric with `filters` in place of a graphic curve:
     /// the bells the solver gave its bands, so the sound does not change.
     ToParametric(Vec<BandSpec>),
+    /// Sets the sound's preamp, −12 to 0 dB (card R-14: the Preamp dial's
+    /// lower half; its upper half, Lift, is the output's).
+    SetPreamp(Decibels),
     /// Turns a chain stage on or off.
     ToggleModule(Module),
     /// Chooses the output device.

@@ -11,10 +11,11 @@ use std::process::Command;
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 /// The window's parts (card R-4), each a file in `qml/`.
-const PARTS: [&str; 30] = [
+const PARTS: [&str; 31] = [
     "Main",
     "Header",
     "StatusBar",
+    "Dial",
     "PresetTitle",
     "EqScreen",
     "PanelFrame",

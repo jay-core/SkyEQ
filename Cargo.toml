@@ -21,7 +21,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "Proprietary"
@@ -65,7 +65,16 @@ float_cmp = "warn"
 # The DSP and the solver are many times slower unoptimised, too slow to drag
 # a handle in a debug build of the app or to keep the tests quick. Debug
 # builds still optimise them; debug assertions and overflow checks stay on.
+# The chain is generic, so it is compiled in skyeq-app, which builds it: that
+# and the ring and cells it reports through are optimised too, or a debug
+# build's system-wide sound glitches.
 [profile.dev.package.skyeq-core]
+opt-level = 3
+
+[profile.dev.package.skyeq-app]
+opt-level = 3
+
+[profile.dev.package.skyeq-rt]
 opt-level = 3
 
 [profile.dev.package.skyeq-engine]

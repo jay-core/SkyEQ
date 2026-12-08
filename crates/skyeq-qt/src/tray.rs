@@ -73,8 +73,12 @@ impl qobject::EqPanel {
         self.refresh();
     }
 
-    /// What the close button does: `tray`, `minimise` or `quit`.
+    /// What the close button does: `tray`, `minimise` or `quit`; always
+    /// `quit` once the system asked SkyEQ to quit.
     pub(crate) fn close_outcome(&self, tray_available: bool) -> QString {
+        if qobject::quit_event_seen() {
+            return QString::from("quit");
+        }
         let settings = self.rust().system.settings().tray;
         QString::from(TraySettings::on_close(&settings, tray_available).key())
     }

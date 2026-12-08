@@ -8,6 +8,7 @@
 //!
 //! Runs off the audio thread, after every command that changes the sound.
 
+use skyeq_core::bass_boost::BassShelf;
 use skyeq_core::filter::{BandSpec, FilterKind};
 use skyeq_core::layers::{BASS_CORNER_MAX, BASS_CORNER_MIN, LayerDraft, StereoImage, VirtualBass};
 use skyeq_core::params::{Draft, ParamSnapshot, Seal, Transition};
@@ -130,23 +131,33 @@ impl<S: GraphicSolver> Renderer<S> {
 ///   crossfeed, unless it narrows the image (a mono system stays mono); on
 ///   anything else it is the simulation's width.
 /// - **Space** waits for v2: stored, not played.
+///
+/// The device's Bass (card R-15) adds 10 % of virtual bass a step at its
+/// floor, where that is 60 Hz or more and no simulation already does.
 #[must_use]
 pub fn layers_for(sim: Option<&SimLayers>, device: &DeviceProfile) -> LayerDraft {
+    let own = bass_floor(device)
+        .filter(|f| f.get() >= HARMONICS_FROM && device.bass.get() > 0.0)
+        .and_then(|corner| {
+            let amount = Percent::try_new(device.bass.get() * 10.0).ok()?;
+            Some(VirtualBass { corner, amount })
+        });
     let Some(sim) = sim else {
-        return LayerDraft::OFF;
+        return LayerDraft {
+            bass: own,
+            ..LayerDraft::OFF
+        };
     };
-    let floor = device
-        .floor
-        .map(Unit::get)
-        .or_else(|| device.class.typical_floor())
-        .filter(|hz| (BASS_CORNER_MIN..=BASS_CORNER_MAX).contains(hz));
-    let bass = sim.bass_extension.and_then(|b| {
-        let corner = Hertz::try_new(floor?).ok()?;
-        (corner > b.corner).then_some(VirtualBass {
-            corner,
-            amount: b.amount,
+    let bass = sim
+        .bass_extension
+        .and_then(|b| {
+            let corner = bass_floor(device)?;
+            (corner > b.corner).then_some(VirtualBass {
+                corner,
+                amount: b.amount,
+            })
         })
-    });
+        .or(own);
     let width = sim.stereo.map_or(Percent::HUNDRED, |s| s.width);
     let stereo = if device.class.on_the_ears() && width >= Percent::HUNDRED {
         StereoImage::Crossfeed(Percent::HUNDRED)
@@ -158,6 +169,31 @@ pub fn layers_for(sim: Option<&SimLayers>, device: &DeviceProfile) -> LayerDraft
         dynamics: sim.dynamics.map_or(Percent::ZERO, |d| d.amount),
         stereo,
     }
+}
+
+const HARMONICS_FROM: f64 = 60.0;
+const SHELF_FROM: f64 = 100.0;
+
+/// Bass's shelf on `device` (card R-15).
+#[must_use]
+pub fn bass_shelf_for(device: &DeviceProfile) -> BassShelf {
+    let corner = bass_floor(device).map_or(SHELF_FROM, |f| (f.get() * 1.5).max(SHELF_FROM));
+    BassShelf {
+        corner: Hertz::try_new(corner.min(BASS_CORNER_MAX)).unwrap_or(BassShelf::OFF.corner),
+        gain: device.bass,
+    }
+}
+
+/// Where virtual bass starts on `device`: its measured floor, or its class's
+/// typical one, if virtual bass can start there.
+#[must_use]
+pub fn bass_floor(device: &DeviceProfile) -> Option<Hertz> {
+    let hz = device
+        .floor
+        .map(Unit::get)
+        .or_else(|| device.class.typical_floor())
+        .filter(|hz| (BASS_CORNER_MIN..=BASS_CORNER_MAX).contains(hz))?;
+    Hertz::try_new(hz).ok()
 }
 
 /// The frequencies where `curve` has points of its own (none for filters),
@@ -265,6 +301,8 @@ impl<S: GraphicSolver> Render for Renderer<S> {
         }
         let mut draft = Draft::<N>::FLAT;
         draft.preamp = preset.preamp;
+        draft.lift = device.lift;
+        draft.bass_shelf = bass_shelf_for(device);
         draft.layers = layers_for(preset.sim.as_ref(), device);
         draft.transition = transition;
         for (slot, band) in draft.bands.iter_mut().zip(bands) {

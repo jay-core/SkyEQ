@@ -311,6 +311,8 @@ impl ToCore for SkyeqParams {
             preamp: Decibels::try_new(self.preamp_db)?,
             bands,
             layers: self.layers.to_core()?,
+            bass_shelf: skyeq_core::bass_boost::BassShelf::OFF,
+            lift: Decibels::ZERO,
             bypass: self.bypass != 0,
             transition,
         };

@@ -9,10 +9,14 @@
 //! through `seal`, so every snapshot the audio thread sees has designed,
 //! stable coefficients and a boost ceiling that respects the device.
 
+use crate::bass_boost::{BASS_MAX, BassShelf};
 use crate::filter::{BandDesign, BandSpec, Coeffs, Matched, UNITY};
-use crate::layers::{LayerDraft, LayerSettings};
+use crate::layers::{BASS_CORNER_MAX, BASS_CORNER_MIN, LayerDraft, LayerSettings};
+use crate::lift::LIFT_MAX;
 use crate::protect::{ProtectSettings, high_pass_pair};
-use crate::units::{Decibels, LinearGain, Rate, SampleRate, ToLinear, UnitError};
+use crate::units::{
+    Decibels, Hertz, LinearGain, Rate, SampleRate, ToLinear, Unit, UnitError, validate,
+};
 
 /// How a new snapshot takes over from the one playing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +37,11 @@ pub struct Draft<const N: usize> {
     pub bands: [Option<BandSpec>; N],
     /// The simulation layers after the bands (card R-6).
     pub layers: LayerDraft,
-    /// Bypass the EQ and the layers (Protect stays on: it is always on).
+    /// Bass, a shelf after the layers that stacks on the EQ (card R-15).
+    pub bass_shelf: BassShelf,
+    /// Lift, 0 to [`LIFT_MAX`], just before Protect (card R-14).
+    pub lift: Decibels,
+    /// Bypass the EQ, the layers, Bass and Lift (Protect stays on: it is always on).
     pub bypass: bool,
     /// How to change over. A change of layers always crossfades.
     pub transition: Transition,
@@ -45,6 +53,8 @@ impl<const N: usize> Draft<N> {
         preamp: Decibels::ZERO,
         bands: [None; N],
         layers: LayerDraft::OFF,
+        bass_shelf: BassShelf::OFF,
+        lift: Decibels::ZERO,
         bypass: false,
         transition: Transition::Glide,
     };
@@ -76,6 +86,10 @@ pub struct ParamSnapshot<const N: usize> {
     pub(crate) floor: [Coeffs; 2],
     /// The simulation layers, designed (all off when bypassed).
     pub(crate) layers: LayerSettings,
+    /// Bass (off when bypassed).
+    pub(crate) bass_shelf: BassShelf,
+    /// Lift (0 when bypassed).
+    pub(crate) lift: Decibels,
     /// Bypass.
     pub(crate) bypass: bool,
     /// How to change over.
@@ -162,6 +176,8 @@ impl<const N: usize> ParamSnapshot<N> {
             protect: *protect,
             floor: floor_coeffs(protect.floor, rate),
             layers: LayerSettings::OFF,
+            bass_shelf: BassShelf::OFF,
+            lift: Decibels::ZERO,
             bypass: false,
             transition: Transition::Crossfade,
         }
@@ -185,10 +201,27 @@ impl<const N: usize> Seal<N> for ParamSnapshot<N> {
         }
         let mut gain = draft.preamp.to_linear();
         let mut layers = LayerSettings::design(&draft.layers, rate)?;
+        let mut lift = Decibels(validate(draft.lift.0, Decibels::NAME, 0.0, LIFT_MAX.0)?);
+        let mut bass_shelf = BassShelf {
+            corner: Hertz(validate(
+                draft.bass_shelf.corner.0,
+                Hertz::NAME,
+                BASS_CORNER_MIN,
+                BASS_CORNER_MAX,
+            )?),
+            gain: Decibels(validate(
+                draft.bass_shelf.gain.0,
+                Decibels::NAME,
+                0.0,
+                BASS_MAX.0,
+            )?),
+        };
         if draft.bypass {
             coeffs = [UNITY; N];
             gain = LinearGain::UNITY;
             layers = LayerSettings::OFF;
+            lift = Decibels::ZERO;
+            bass_shelf.gain = Decibels::ZERO;
         }
         Ok(Self {
             generation,
@@ -199,6 +232,8 @@ impl<const N: usize> Seal<N> for ParamSnapshot<N> {
             protect: *protect,
             floor: floor_coeffs(protect.floor, rate),
             layers,
+            bass_shelf,
+            lift,
             bypass: draft.bypass,
             transition: draft.transition,
         })

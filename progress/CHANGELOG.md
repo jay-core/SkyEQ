@@ -3,6 +3,42 @@
 One entry per app version (card R-1). Each entry says what you can try, what is measured,
 and what is not there yet. Run it with `tools/run.sh`.
 
+## SkyEQ 1.1 · R-15 Bass slider (2026-12-08, card R-15, D44)
+
+**Built.**
+
+- **Bass** in the bottom bar, 0 to 10, kept per output. Its own stage after the EQ: it
+  never moves a band, and Max boost does not count it. A level-aware low shelf (100 Hz,
+  or 1.5 × a speaker's floor), plus virtual bass below a laptop's or sound bar's floor.
+  Loud bass gets less, so it does not burst; rumble below −60 dBFS is left alone.
+- **Preamp** is a slider with − and +, and works with System-wide off.
+- Fixed: the bottom bar could not reach the engine (a missing import).
+
+**Measured.** Bass's tests: the whole boost on quiet bass, none on loud bass, treble
+or rumble, and not one sample changed at 0. 191 tests pass on the Mac.
+
+## R-14 — Preamp with Lift, Max boost and Bass per output (2026-12-08, card R-14, D43)
+
+**Built.**
+
+- **Preamp** in the bottom bar: drag it, scroll it, double-click for 0.
+  - From −12 to 0 dB it is the sound's preamp (undoable).
+  - From 0 to +12 dB it is **Lift**: quiet music is raised, louder music less, so it
+    stays at or below −14 dBFS. Nothing below −55 dBFS is raised.
+- **Max boost** (+6 to +12 dB) and **Bass** (virtual bass below the speaker's floor) in
+  the menu's Output section. They are kept for each output, with its Lift.
+- Graphic → Parametric → Graphic gives back the exact bands and the ±12 dB scale.
+- On the Mac:
+  - ⌘Q, the Dock's Quit and logging out quit SkyEQ.
+  - A tap opened before you allowed it is opened again.
+  - Debug builds optimise the chain, so they no longer glitch.
+
+**Measured.**
+
+- Lift's tests pass: the full Lift on quiet music, none on loud music or noise, and
+  not one sample changed at 0.
+- 184 tests pass on the Mac.
+
 ## P6b-2/3 — system-wide sound on the Mac, through Apple's audio tap (2026-12-08, card R-13, D42)
 
 **Built.** On macOS 14.2 and later, System-wide equalises every app's sound on the

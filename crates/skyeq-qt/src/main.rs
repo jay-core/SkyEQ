@@ -24,6 +24,7 @@ const LOAD_FAILED: i32 = 1;
 
 fn main() {
     let mut app = QGuiApplication::new();
+    bridge::qobject::watch_quit_event();
     let mut engine = QQmlApplicationEngine::new();
     let _failed = engine.as_mut().map(|mut engine| {
         let failed = engine

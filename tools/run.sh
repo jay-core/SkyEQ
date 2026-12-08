@@ -11,7 +11,8 @@
 # On the Mac the window runs from target/<profile>/SkyEQ.app, a small bundle
 # beside the build, opened by macOS itself: the Dock shows SkyEQ's icon
 # (card R-11), and macOS asks for SkyEQ, not Terminal, to hear the apps
-# (card R-13).
+# (card R-13). The bundle is signed by its identifier, so the permission to
+# hear them is asked once, not after every build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -71,6 +72,9 @@ elif [ "$(uname)" = Darwin ]; then
 </plist>
 EOF
     ln -f "$bin" "$app/Contents/MacOS/skyeq"
+    codesign --force --sign - --identifier io.github.jay-core.skyeq.dev \
+        --requirements '=designated => identifier "io.github.jay-core.skyeq.dev"' "$app" 2>/dev/null ||
+        echo "run.sh: cannot sign $app: macOS will ask again for System Audio Recording after each build" >&2
     if [ -t 1 ]; then
         exec open -n -W --stdout "$(tty)" --stderr "$(tty)" "$app" --args ${args[@]+"${args[@]}"}
     fi

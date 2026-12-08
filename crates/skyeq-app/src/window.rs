@@ -363,6 +363,7 @@ pub fn describe(change: &Change) -> String {
             "Editor Parametric: {} filters, the same sound as the bands",
             list.len()
         ),
+        Command::SetPreamp(db) => format!("Preamp {:+.1} dB", db.get()),
         Command::ToggleModule(module) => format!("{} switched", module_name(*module)),
         Command::SetOutput(id) => format!("Output {}", id.0),
         Command::Bypass(on) => if *on { "Bypass on" } else { "Bypass off" }.to_owned(),

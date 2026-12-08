@@ -192,7 +192,7 @@ Window {
     Shortcut { sequence: "Ctrl+4"; onActivated: Store.setLayout("param") }
     Shortcut { sequence: "Ctrl+5"; onActivated: Store.setLayout("spectrum") }
     Shortcut { sequence: "Ctrl+K"; onActivated: Store.menuOpen = true }
-    Shortcut { sequences: [StandardKey.Quit]; onActivated: win.quitSkyEQ() }
+    Shortcut { sequences: Qt.platform.os === "osx" ? [StandardKey.Quit, "Meta+Q"] : [StandardKey.Quit]; onActivated: win.quitSkyEQ() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: menu.startNaming() }
     Shortcut { sequence: "B"; enabled: win.editing; onActivated: Store.toggleBypass() }
     Shortcut { sequence: "X"; enabled: win.editing; onActivated: Store.switchAb() }
@@ -234,7 +234,10 @@ Window {
         { name: "19-g31-edges", run: () => { Store.setLayout("g31"); Store.flatten(); EqPanel.setGain(5, 12); EqPanel.setGain(24, -12); EqPanel.select(24) } },
         { name: "20-output-list", run: () => { Store.outputsOpen = true } },
         { name: "21-save-over", run: () => { Store.outputsOpen = false; Store.setLayout("g31"); EqPanel.applyBuiltin(6); EqPanel.setGain(3, 4); menu.startNaming() } },
-        { name: "22-edited", run: () => { menu.commit() } }
+        { name: "22-edited", run: () => { menu.commit() } },
+        { name: "23-preamp-down", run: () => { Store.menuOpen = false; EqPanel.setPreamp(-4) } },
+        { name: "24-preamp-lift", run: () => { EqPanel.setPreamp(6) } },
+        { name: "25-output-lift", run: () => { Store.menuOpen = true } }
     ]
     function nextShot() {
         planAt++

@@ -56,6 +56,7 @@ QtObject {
     readonly property var chainLayers: v.layers || ({ bass: "", dyn: "", stereo: "" })
     function applySim(i) { EqPanel.applySimulation(i) }
     readonly property real preamp: v.preamp
+    readonly property real dial: v.preamp + (v.lift || 0)
     readonly property var log: v.log
     readonly property bool canUndo: v.canUndo
     readonly property bool canRedo: v.canRedo
@@ -76,7 +77,7 @@ QtObject {
     ]
     readonly property var macros: v.macros.map((m, i) => Object.assign({}, macroInfo[i], { name: m.name, v: m.v, ready: m.ready }))
 
-    readonly property var out: ({ name: v.output.length > 0 ? v.output : "No output", floor: 0, boost: v.maxBoost })
+    readonly property var out: ({ name: v.output.length > 0 ? v.output : "No output", floor: 0, boost: v.maxBoost, bass: v.bass || 0, bassFloor: v.bassFloor || 0 })
     readonly property var outputs: v.outputs || []
     function chooseOutput(id) { EqPanel.chooseOutput(id); outputsOpen = false }
     readonly property bool systemWide: v.systemWide

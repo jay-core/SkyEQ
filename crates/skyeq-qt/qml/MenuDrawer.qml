@@ -183,6 +183,17 @@ Item {
                         BoxBtn { text: Store.systemWide ? "System-wide on" : "System-wide off"; on: Store.systemWide; onClicked: EqPanel.toggleSystemWide() }
                     }
                     Mono { width: parent.width; wrapMode: Text.WordWrap; text: "On: every app plays through SkyEQ. Each output keeps its own sound." }
+                    Item {
+                        width: parent.width; height: 24
+                        Txt { anchors.verticalCenter: parent.verticalCenter; text: "Max boost"; font.pixelSize: 14 }
+                        Row {
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 14
+                            Ul { text: "−"; enabled: Store.out.boost > 6; onClicked: EqPanel.setMaxBoost(Store.out.boost - 1) }
+                            Mono { text: "+" + Store.out.boost + " dB" }
+                            Ul { text: "+"; enabled: Store.out.boost < 12; onClicked: EqPanel.setMaxBoost(Store.out.boost + 1) }
+                        }
+                    }
+                    Mono { width: parent.width; wrapMode: Text.WordWrap; text: "Kept for this output, with Preamp and Bass in the bottom bar. Bass stacks on the EQ and never moves its bands." }
                 }
 
                 Column {

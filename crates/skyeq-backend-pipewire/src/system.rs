@@ -29,7 +29,6 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::sync::mpsc;
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use pipewire as pw;
@@ -93,59 +92,8 @@ impl Config {
 }
 
 /// The running system-wide sound. Dropping it gives the default output back
-/// and stops.
-pub struct System {
-    /// What the window asks and is told.
-    link: Link,
-    /// The loop's thread.
-    thread: Option<JoinHandle<()>>,
-    /// Closed by the thread as it ends.
-    finished: mpsc::Receiver<()>,
-}
-
-impl core::fmt::Debug for System {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("System")
-            .field("gaps", &self.gaps())
-            .finish_non_exhaustive()
-    }
-}
-
-impl core::ops::Deref for System {
-    type Target = Link;
-
-    fn deref(&self) -> &Link {
-        &self.link
-    }
-}
-
-impl System {
-    /// Gives the default output back and stops.
-    pub fn stop(mut self) {
-        self.shut();
-    }
-
-    /// Asks the loop to stop, and waits for it at most [`STOP_WAIT`].
-    fn shut(&mut self) {
-        if let Some(thread) = self.thread.take() {
-            self.link.quit();
-            // A loop that does not end in time is left to end on its own,
-            // rather than hanging the window.
-            if !matches!(
-                self.finished.recv_timeout(STOP_WAIT),
-                Err(mpsc::RecvTimeoutError::Timeout)
-            ) {
-                let _ = thread.join();
-            }
-        }
-    }
-}
-
-impl Drop for System {
-    fn drop(&mut self) {
-        self.shut();
-    }
-}
+/// and stops, waiting for PipeWire's loop at most two seconds.
+pub type System = Link;
 
 /// Starts the system-wide sound: SkyEQ's output appears in PipeWire, and
 /// `effect` runs on every buffer apps play into it (interleaved stereo, in
@@ -182,19 +130,25 @@ where
     let post = move |r| {
         let _ = requests.send(r);
     };
-    let mut system = System {
-        link: Link::new(post, reports, gaps),
-        thread: Some(thread),
-        finished,
+    let wait = move || {
+        // A loop that does not end in time is left to end on its own,
+        // rather than hanging the window.
+        if !matches!(
+            finished.recv_timeout(STOP_WAIT),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ) {
+            let _ = thread.join();
+        }
     };
+    let system = Link::new(post, reports, gaps, wait);
     match started_rx.recv() {
         Ok(Ok(())) => Ok(system),
         Ok(Err(e)) => {
-            system.shut();
+            system.stop();
             Err(e)
         }
         Err(_) => {
-            system.shut();
+            system.stop();
             Err(StreamError::Thread)
         }
     }

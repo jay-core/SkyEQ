@@ -72,6 +72,10 @@ pub struct DeviceProfile {
     pub long_term_window: Seconds,
     /// Measured correction for this device, applied before the preset.
     pub correction: Option<Curve>,
+    /// Lift, the Preamp dial's upper half: 0 to +12 dB (card R-14).
+    pub lift: Decibels,
+    /// Bass, the slider: 0 to 10 dB (card R-15).
+    pub bass: Decibels,
 }
 
 /// Turning a profile into Protect's settings.
@@ -115,6 +119,8 @@ impl ClassDefaults for DeviceProfile {
             long_term_level: UNKNOWN_LONG_TERM_LEVEL,
             long_term_window: UNKNOWN_LONG_TERM_WINDOW,
             correction: None,
+            lift: Decibels::ZERO,
+            bass: Decibels::ZERO,
         }
     }
 }

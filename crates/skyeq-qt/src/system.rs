@@ -11,14 +11,15 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use skyeq_app::command::Command;
 use skyeq_app::listen;
-use skyeq_app::outputs::{Outputs, class_of};
-use skyeq_app::session::Apply;
+use skyeq_app::outputs::{OutputSettings, Outputs, class_of};
+use skyeq_app::session::{Apply, PREAMP_RANGE};
 use skyeq_app::settings::Settings;
 use skyeq_app::studio::{Studio, StudioError};
 use skyeq_backend_api::DeviceKind;
+use skyeq_core::lift::LIFT_MAX;
 use skyeq_core::params::{Seal, Transition};
 use skyeq_core::processor::{Fault, Report};
-use skyeq_core::units::{Rate, SampleRate};
+use skyeq_core::units::{Decibels, Rate, SampleRate, Unit};
 use skyeq_engine::device::{ClassDefaults, DeviceProfile};
 
 use crate::bridge::qobject;
@@ -378,6 +379,11 @@ impl qobject::EqPanel {
         };
         let mut device = DeviceProfile::defaults(class_of(new.kind), &new.label);
         device.correction = self.rust().measure.corrections.get(&new.id).cloned();
+        self.rust()
+            .system
+            .outputs
+            .settings(&new.id)
+            .apply(&mut device);
         self.as_mut().rust_mut().studio.set_device(device);
         match self.rust().system.outputs.sound(&new.id).cloned() {
             Some(sound) => {
@@ -388,6 +394,71 @@ impl qobject::EqPanel {
             }
             None => self.rerender(),
         }
+    }
+
+    /// The Preamp dial (card R-14): below 0 the sound's preamp, above 0 the
+    /// output's Lift. Held to ±12 dB.
+    pub(crate) fn set_preamp(mut self: Pin<&mut Self>, db: f64) {
+        let db = db.clamp(-PREAMP_RANGE, LIFT_MAX.get());
+        let preamp = db.min(0.0);
+        let now = Apply::state(self.rust().studio.session())
+            .sound
+            .preamp
+            .get();
+        if (now - preamp).abs() > f64::EPSILON
+            && let Ok(preamp) = Decibels::try_new(preamp)
+        {
+            self.as_mut().run(Command::SetPreamp(preamp));
+        }
+        let lift = Decibels::try_new(db.max(0.0)).unwrap_or(Decibels::ZERO);
+        self.change_output(|s| s.lift = lift);
+    }
+
+    /// The output's Max boost, +6 to +12 dB (card R-14).
+    pub(crate) fn set_max_boost(self: Pin<&mut Self>, db: f64) {
+        let max = Decibels::try_new(db.round()).unwrap_or(Decibels::ZERO);
+        self.change_output(|s| s.max_boost = max);
+    }
+
+    /// The output's Bass switch (card R-14).
+    pub(crate) fn set_bass(self: Pin<&mut Self>, level: f64) {
+        let level = Decibels::try_new(level.round()).unwrap_or(Decibels::ZERO);
+        self.change_output(|s| s.bass = level);
+    }
+
+    /// Changes what is set for the output playing, keeps it, and plays it.
+    /// With no output known yet, it plays it until the output is known.
+    fn change_output(mut self: Pin<&mut Self>, change: impl FnOnce(&mut OutputSettings)) {
+        let id = self.rust().system.output().map(|o| o.id.clone());
+        let mut device = self.rust().studio.device().clone();
+        let before = id.as_ref().map_or_else(
+            || OutputSettings {
+                lift: device.lift,
+                max_boost: device.max_boost,
+                bass: device.bass,
+            },
+            |id| self.rust().system.outputs.settings(id),
+        );
+        let mut settings = before;
+        change(&mut settings);
+        let settings = settings.held();
+        if settings == before {
+            return;
+        }
+        let saved = id.map_or(Ok(()), |id| {
+            self.as_mut()
+                .rust_mut()
+                .system
+                .outputs
+                .set_settings(&id, settings)
+        });
+        settings.apply(&mut device);
+        self.as_mut().rust_mut().studio.set_device(device);
+        if let Err(e) = saved {
+            self.as_mut().rust_mut().system.problem = Some(format!("Not kept for next time: {e}"));
+        }
+        self.as_mut().rerender();
+        self.refresh();
     }
 
     /// Keeps the current sound for `output`.

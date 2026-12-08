@@ -371,6 +371,44 @@ mod tests {
         assert!(worst < 1e-6, "the drawn curve moved by {worst:e} dB");
     }
 
+    #[test]
+    fn graphic_to_parametric_and_back_keeps_the_bands_and_the_scale() {
+        let mut s = studio();
+        s.snapshot::<31>(SampleRate::Hz48000, Transition::Crossfade)
+            .unwrap();
+        for band in 0..12 {
+            let gain = Decibels::try_new(12.0).unwrap();
+            s.command::<31>(Command::SetGain { band, gain }, T).unwrap();
+        }
+        let before = s.panel();
+        s.command::<31>(Command::SetEditor(Editor::Parametric), T)
+            .unwrap();
+        s.command::<31>(Command::SetEditor(Editor::Graphic31), T)
+            .unwrap();
+        let after = s.panel();
+        let gains = |p: &crate::view::EqPanelModel| -> Vec<f64> {
+            p.bands.iter().map(|b| b.gain.get()).collect()
+        };
+        assert_eq!(gains(&after), gains(&before), "the bands come back as set");
+        assert_eq!(after.range, before.range, "and the scale stays ±12 dB");
+    }
+
+    #[test]
+    fn a_filter_changed_in_parametric_is_what_graphic_shows() {
+        let mut s = studio();
+        s.snapshot::<31>(SampleRate::Hz48000, Transition::Crossfade)
+            .unwrap();
+        let gain = Decibels::try_new(6.0).unwrap();
+        s.command::<31>(Command::SetGain { band: 10, gain }, T)
+            .unwrap();
+        s.command::<31>(Command::SetEditor(Editor::Parametric), T)
+            .unwrap();
+        s.command::<31>(Command::Flatten, T).unwrap();
+        s.command::<31>(Command::SetEditor(Editor::Graphic31), T)
+            .unwrap();
+        assert!(s.panel().bands.iter().all(|b| b.gain.get() == 0.0));
+    }
+
     /// Card R-4's exit number: after an edit, every model the window reads
     /// takes under 2 ms (31 bands, a log of 1 500 lines). The render (the
     /// solver, card P1-6's own 16 ms target) is timed and printed beside it.

@@ -25,6 +25,19 @@ pub mod qobject {
         type QUrl = cxx_qt_lib::QUrl;
     }
 
+    #[namespace = "skyeq"]
+    unsafe extern "C++" {
+        include!("skyeq-qt/cpp/quitwatch.h");
+        /// Starts watching for the system asking SkyEQ to quit (⌘Q, the
+        /// Dock, logging out), once the app exists.
+        #[cxx_name = "watchQuitEvent"]
+        fn watch_quit_event();
+        /// True once the system asked SkyEQ to quit: the window's close then
+        /// quits instead of hiding to the tray.
+        #[cxx_name = "quitEventSeen"]
+        fn quit_event_seen() -> bool;
+    }
+
     // Names are camelCase on the QML side (bandCount, setGain …).
     #[auto_cxx_name]
     extern "RustQt" {
@@ -177,6 +190,12 @@ pub mod qobject {
         fn choose_output(self: Pin<&mut EqPanel>, id: &QString);
         #[qinvokable]
         fn shutdown(self: Pin<&mut EqPanel>);
+        #[qinvokable]
+        fn set_preamp(self: Pin<&mut EqPanel>, db: f64);
+        #[qinvokable]
+        fn set_max_boost(self: Pin<&mut EqPanel>, db: f64);
+        #[qinvokable]
+        fn set_bass(self: Pin<&mut EqPanel>, level: f64);
         #[qinvokable]
         fn poll(self: Pin<&mut EqPanel>, shown: bool);
 

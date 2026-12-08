@@ -14,7 +14,7 @@ use skyeq_core::layers::{LayerDraft, StereoImage};
 use skyeq_core::units::{SampleRate, Unit};
 use skyeq_engine::device::DeviceProfile;
 use skyeq_engine::preset::{Curve, SimLayers};
-use skyeq_engine::render::layers_for;
+use skyeq_engine::render::{bass_floor, layers_for};
 use skyeq_engine::solver::{grid_freq, response};
 
 use crate::editors::{editor_key, kind_key};
@@ -226,6 +226,9 @@ pub(crate) fn view(panel: &EqPanelRust, model: &EqPanelModel) -> String {
         "canRedo": window.can_redo,
         "log": log,
         "maxBoost": panel.studio.max_boost().get(),
+        "lift": panel.studio.device().lift.get(),
+        "bass": panel.studio.device().bass.get(),
+        "bassFloor": bass_floor(panel.studio.device()).map_or(0.0, Unit::get),
         "output": panel.system.output_text(),
         "outputs": panel.system.outputs_json(),
         "systemWide": panel.system.switch(),

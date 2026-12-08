@@ -1863,6 +1863,88 @@ bit, as on Linux.
 - Start at login on the Mac (stage 4, a LaunchAgent).
 - A soak test on this Mac.
 
+## R-14 · Louder and fuller on small speakers: Preamp with Lift, Max boost, Bass
+
+**Status: Approved 2026-12-08 (D43).**
+
+**1. Concept.**
+
+- **Preamp, one dial from −12 to +12 dB,** in the bottom bar of every editor.
+  Double-click sets it back to 0.
+  - **Below 0** it is the sound's preamp, as before: plain gain before the EQ, kept
+    with the sound and in your presets. It is undoable.
+  - **Above 0** it is **Lift**, a new stage just before Protect. Lift is not plain
+    gain:
+    1. It measures the music's level over 50 ms (mean square, both channels
+       together).
+    2. Quiet music is raised by the full Lift. Louder music is raised less, so that
+       its level after Lift stays at or below −14 dBFS. The true-peak limiter then
+       has almost nothing to do: no bursting, no squashing.
+    3. Below −55 dBFS nothing is raised: hiss, room noise and the silence between
+       tracks stay where they were.
+    4. The gain falls within 20 ms and rises over 400 ms, so it never clicks or
+       pumps.
+  - Lift is kept per output: more for the laptop's speakers, none on headphones.
+- **Max boost per output, from +6 to +12 dB,** in the menu's Output section. Protect's
+  boost ceiling holds every curve to it. +6 dB stays the start for an output that was
+  never set.
+- **Bass, a switch per output,** in the menu's Output section: SkyEQ's virtual bass
+  (card R-6) on its own, without a simulation. It adds the 2nd to 4th harmonics of
+  what lies below the speaker's floor (measured, or its class's typical one: 150 Hz
+  for laptop speakers). You hear bass the speaker cannot play, and nothing is taken
+  away. It is offered only where the output has a floor.
+
+**2. Why.** Measured on a MacBook Air with a +12 dB bass curve: the bass played at
++6 dB, because Protect's ceiling lowered the whole curve by 6 dB. The speaker plays
+almost nothing below about 150 Hz anyway, so most of that boost only used up
+headroom.
+
+**3. Reliable and predictable.**
+
+- Protect is unchanged and always last. Its true-peak ceiling (−1 dBTP), long-term
+  guard and sanitizer hold whatever Lift and Max boost do.
+- Max boost cannot pass Protect's own limit (+12 dB).
+- Lift at 0 is the identity: not one sample changes.
+- Bypass turns Lift and Bass off with the EQ, for an honest before and after.
+
+**4. Not included.** No loudness maximiser, no multiband compression, and no change
+to presets' files: Lift, Max boost and Bass are the output's, not the preset's.
+
+## R-15 · Bass: a slider of its own that stacks on top of the EQ
+
+**1. What.** A **Bass** slider in the bottom bar, from 0 to 10, beside the Preamp. It is
+the output's, kept with its Lift and Max boost, and it replaces R-14's Bass switch.
+
+- **It stacks on the EQ and never touches it.** Bass is its own stage, right after the
+  EQ: EQ → Bass → layers → Lift → Protect. Moving it never moves a band, and moving a
+  band never moves it. Its boost is not counted by Max boost, so raising Bass never
+  lowers the rest of the sound.
+- **A shelf.** Each step is +1 dB of a low shelf at the output's bass corner: 100 Hz,
+  or 1.5 × the speaker's floor where that is higher (225 Hz on a laptop's speakers,
+  where the shelf lifts the low notes the speaker *can* play).
+- **Harmonics where the speaker stops.** On an output with a floor of 60 Hz or more
+  (a laptop's speakers, a sound bar), each step also adds 10 % of SkyEQ's virtual bass
+  (R-6), up to 100 % at 10: you hear the bass below the floor.
+- **No bursting, no booming.** Bass watches the level of the bass it is given. Quiet
+  bass gets the whole boost; bass that is already loud gets less, so the bass after it
+  stays at or below −10 dBFS. Nothing below −60 dBFS is raised. The boost falls in
+  50 ms and rises over 400 ms, gliding across each chunk.
+
+**2. Why.** Asked for: "a separate option which can be adjusted by user using a
+slider … extra bass only stacks on top, not influence or interfere in the eq sliders",
+as on Sony's app. The EQ shapes the sound, and Bass adds to whatever it hands on.
+
+**3. Reliable and predictable.**
+
+- Bass at 0 is the identity: not one sample changes.
+- Protect is unchanged and always last: the true-peak ceiling, the long-term guard and
+  the sanitizer hold whatever Bass does.
+- Bypass turns Bass off with the EQ and Lift.
+- An output's Bass switch from R-14, if it was on, becomes Bass 5.
+
+**4. Not included.** No cut (Bass starts at 0), no Bass in presets' files, and no
+change to the EQ, its bands or its boost ceiling.
+
 ## Approval log
 
 | Card | Status | Date |
@@ -1896,3 +1978,5 @@ bit, as on Linux.
 | R-11 The app icon and the tray glyph, per system | **Approved** (D40) | 2026-12-08 |
 | R-12 Presets you can overwrite with one way back; a simpler window | **Approved** (D41) | 2026-12-08 |
 | R-13 macOS, part two: system-wide sound through Apple's audio tap | **Approved** (D42) | 2026-12-08 |
+| R-14 Louder and fuller on small speakers: Preamp with Lift, Max boost, Bass | **Approved** (D43) | 2026-12-08 |
+| R-15 Bass: a slider of its own that stacks on top of the EQ | **Approved** (D44) | 2026-12-08 |

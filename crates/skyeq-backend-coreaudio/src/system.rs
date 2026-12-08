@@ -12,17 +12,19 @@
 //! - **The default output changes:** the tap moves to it.
 //! - **It runs at another rate than the chain:** the window is told
 //!   ([`Report::Rate`]) and starts SkyEQ again at that rate.
-//! - **The tap gives only silence while apps play** (in its first seconds):
-//!   macOS has not allowed SkyEQ to hear them. System-wide turns off and
-//!   says where to allow it.
+//! - **A tap has heard nothing while apps play for 3 seconds:** it was
+//!   opened before macOS allowed SkyEQ to hear them (the apps stay muted,
+//!   and a tap never starts hearing once allowed), so it is opened again. If
+//!   the new tap hears nothing either, macOS has not allowed it: System-wide
+//!   turns off and says where to allow it.
 //! - **You pick an output in SkyEQ:** it becomes the default output, as in
 //!   Sound settings.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::thread;
+use std::time::Duration;
 
 use skyeq_backend_api::DeviceKind;
 use skyeq_backend_api::host::{Link, OutputChoice, OutputInfo, Report, Request};
@@ -33,11 +35,8 @@ use crate::ffi::{self, Device, Fill, Stream};
 /// How often the worker looks at the outputs.
 const TICK: Duration = Duration::from_millis(200);
 
-/// How long the tap may give only silence while apps play.
+/// How long a tap may hear nothing while apps play.
 const SILENT_FOR: Duration = Duration::from_secs(3);
-
-/// After this long the silence check stops: the tap has been heard.
-const CHECK_FOR: Duration = Duration::from_secs(12);
 
 /// What a device's four-letter code is.
 const fn code(c: [u8; 4]) -> u32 {
@@ -73,43 +72,8 @@ pub(crate) fn default_output(outputs: &[Device]) -> Option<&Device> {
 }
 
 /// SkyEQ's system-wide sound on macOS, running on its own thread until
-/// stopped or dropped. The window talks to it through its [`Link`].
-pub struct System {
-    /// What the window asks and is told.
-    link: Link,
-    /// The worker.
-    worker: Option<JoinHandle<()>>,
-}
-
-impl core::ops::Deref for System {
-    type Target = Link;
-
-    fn deref(&self) -> &Link {
-        &self.link
-    }
-}
-
-impl System {
-    /// Ends the tap, so the apps play straight to the output again, and
-    /// waits for the worker.
-    pub fn stop(mut self) {
-        self.end();
-    }
-
-    /// Asks the worker to stop and waits for it.
-    fn end(&mut self) {
-        self.link.quit();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
-    }
-}
-
-impl Drop for System {
-    fn drop(&mut self) {
-        self.end();
-    }
-}
+/// stopped or dropped.
+pub type System = Link;
 
 /// Starts SkyEQ's system-wide sound at `rate` Hz, running `effect` on each
 /// block of interleaved stereo. It starts off; [`Link::set_default`]
@@ -135,10 +99,10 @@ where
     let post = move |r| {
         let _ = requests.send(r);
     };
-    Ok(System {
-        link: Link::new(post, reports, gaps),
-        worker: Some(handle),
-    })
+    let wait = move || {
+        let _ = handle.join();
+    };
+    Ok(Link::new(post, reports, gaps, wait))
 }
 
 /// The tap that runs now.
@@ -147,10 +111,10 @@ struct Running {
     uid: String,
     /// The stream.
     stream: Stream,
-    /// When it started.
-    since: Instant,
-    /// How long other apps have played while it heard only silence.
+    /// How long other apps have played while it heard nothing.
     silent: Duration,
+    /// It was opened again because the tap before it heard nothing.
+    retried: bool,
 }
 
 /// The worker's state.
@@ -241,7 +205,7 @@ impl Worker {
         {
             self.open_tap(t);
         }
-        self.check_silence();
+        self.check_silence(target.as_ref());
         let on = self.running.is_some();
         if self.shown_on != Some(on) {
             self.tell(Report::Default(on));
@@ -309,8 +273,8 @@ impl Worker {
                 self.running = Some(Running {
                     uid: target.uid.clone(),
                     stream,
-                    since: Instant::now(),
                     silent: Duration::ZERO,
+                    retried: false,
                 });
             }
             Err((why, effect)) => {
@@ -330,25 +294,35 @@ impl Worker {
         }
     }
 
-    /// Turns System-wide off if, in its first seconds, the tap gives only
-    /// silence while apps play: macOS has not allowed SkyEQ to hear them.
-    fn check_silence(&mut self) {
+    /// Opens a tap again if it has heard nothing while apps played for
+    /// [`SILENT_FOR`]; turns System-wide off if the new one hears nothing
+    /// either: macOS has not allowed SkyEQ to hear the apps.
+    fn check_silence(&mut self, target: Option<&Device>) {
         let Some(r) = self.running.as_mut() else {
             return;
         };
-        if r.since.elapsed() > CHECK_FOR || r.stream.heard() > 0 {
+        if r.stream.heard() > 0 {
             return;
         }
         if ffi::others_playing() {
             r.silent += TICK;
         }
-        if r.silent >= SILENT_FOR {
-            self.end_tap();
-            self.want = false;
-            self.tell(Report::GaveUp(
-                "macOS gave SkyEQ only silence. Allow SkyEQ in System Settings › Privacy & Security › System Audio Recording, then turn System-wide on again".to_owned(),
-            ));
+        if r.silent < SILENT_FOR {
+            return;
         }
+        let retried = r.retried;
+        self.end_tap();
+        if !retried && let Some(t) = target {
+            self.open_tap(t);
+            if let Some(again) = self.running.as_mut() {
+                again.retried = true;
+            }
+            return;
+        }
+        self.want = false;
+        self.tell(Report::GaveUp(
+            "macOS gave SkyEQ only silence. Allow SkyEQ in System Settings › Privacy & Security › System Audio Recording, then turn System-wide on again".to_owned(),
+        ));
     }
 }
 

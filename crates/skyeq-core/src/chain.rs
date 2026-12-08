@@ -1,4 +1,4 @@
-//! The chain: EQ → layers → Protect (concept cards P1-5, R-6).
+//! The chain: EQ → layers → Lift → Protect (concept cards P1-5, R-6, R-14).
 //!
 //! A [`Chain`] holds two halves, each an equalizer followed by its own
 //! simulation [`layers`](crate::layers), the crossfade between them, and
@@ -15,11 +15,13 @@
 //! have no glide of their own, so they never switch abruptly. Layers asked for
 //! while a fade runs are kept, and get a fade of their own once it ends.
 
+use crate::bass_boost::BassBoost;
 use crate::block::Chunk;
 use crate::equalizer::{Equalizer, Tune};
 use crate::fade::{CROSSFADE, Crossfade, FADE_LAW, Fade};
 use crate::filter::Coeffs;
 use crate::layers::{LayerSettings, Layers};
+use crate::lift::Lift;
 use crate::params::{ParamSnapshot, Transition};
 use crate::protect::Protect;
 use crate::smooth::{GLIDE, Ramp};
@@ -44,6 +46,10 @@ pub struct Chain<const N: usize, const C: usize> {
     pub(crate) fade: Crossfade,
     /// Work space for the half that is not live.
     pub(crate) scratch: Chunk<C>,
+    /// Bass, after the halves' mix and before Lift (card R-15).
+    pub(crate) bass: BassBoost<C>,
+    /// Lift, after Bass and before Protect.
+    pub(crate) lift: Lift<C>,
     /// The output stage. Always present.
     pub(crate) protect: Protect<C>,
     /// The 20 ms glide at the stream's rate.
@@ -116,6 +122,8 @@ impl<const N: usize, const C: usize> Build<N, C> for Chain<N, C> {
             live: 0,
             fade: Crossfade::IDLE,
             scratch: Chunk::SILENT,
+            bass: BassBoost::new(first.rate, first.bass_shelf),
+            lift: Lift::new(first.rate, first.lift),
             protect: Protect::new(first),
             glide: first.rate.frames(GLIDE),
             crossfade: first.rate.frames(CROSSFADE),
@@ -149,6 +157,8 @@ impl<const N: usize, const C: usize> Build<N, C> for Chain<N, C> {
         } else {
             next.ceiling.0
         };
+        self.bass.set(next.bass_shelf);
+        self.lift.set(next.lift);
         self.protect.retune(next, during);
         self.ceiling_after_fade = next.ceiling.0;
     }
@@ -175,6 +185,8 @@ impl<const N: usize, const C: usize> Stage<C> for Chain<N, C> {
                 }
             }
         }
+        self.bass.run(chunk);
+        self.lift.run(chunk);
         self.protect.run(chunk);
     }
 
@@ -190,6 +202,8 @@ impl<const N: usize, const C: usize> Stage<C> for Chain<N, C> {
             let (live, _) = pair(&mut self.layers, self.live);
             live.retune(&layers);
         }
+        self.bass.reset();
+        self.lift.reset();
         self.protect.reset();
         self.protect.retarget_ceiling(self.ceiling_after_fade);
     }
