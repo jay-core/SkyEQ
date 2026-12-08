@@ -1737,6 +1737,65 @@ drawn.
 **6. Open.** The Linux outline, once GNOME's template is read; whether the smallest sizes
 (16 to 24) want a simpler drawing.
 
+## R-12 · Presets you can overwrite with one way back; a simpler window (1.0)
+
+**1. Concept.**
+
+- **Overwrite.** Save asks for a name; a name that is already a preset (built-in or
+  yours, case ignored) saves over it, and the hint under the field says so before you
+  press Enter.
+- **One way back.** Each preset keeps one original:
+  - a built-in preset as SkyEQ ships it;
+  - one of yours as it was before its first overwrite.
+
+  Overwrite as often as you like; the versions in between are not kept. **Restore**, on
+  the preset's row, brings the original back and loads it. The original is then the
+  preset again, so the next overwrite keeps it again.
+- **Save leads to Presets.** Save (the button, or Ctrl+S) opens the menu with Presets at
+  the top. The name field is focused and filled with the preset you are on, so saving
+  over it is one Enter, and typing a new name makes a new one.
+- **A simpler window.**
+  - The menu reads Presets, Output, Listen, Settings. Sound chain, Device health and
+    Activity fold under **Details**, closed until you open them.
+  - The readout under the editor shows the band, its frequency and its gain; the solver's
+    band gain, the curve value and the accuracy are gone from it. The accuracy stays at
+    the plot's top right.
+  - The status line names the system-wide state and what plays. Protect, the boost
+    ceiling and the solver are under Details.
+  - The version shown is the app's own version.
+
+**2. Why.** Saving over a preset is what people expect from Save, and a built-in preset is
+a starting point you tune. Keeping only the original keeps the way back simple and
+certain: there is one thing to restore to, never a list to pick from. The menu showed
+the technical parts first and Presets halfway down, so Save opened the menu where the
+name field could not be seen.
+
+**3. Reliable and predictable.**
+
+- Every write is atomic (a flushed temporary file, then a rename).
+- The original of one of yours is copied before the first overwrite, so a crash leaves
+  either the old preset or the original and the new one.
+- Restore moves the original back with one rename. For a built-in preset it removes your
+  edit file, and the shipped preset comes from SkyEQ itself, so it can never be lost.
+- Save as still never overwrites; overwrite is its own call and only reaches a preset
+  that exists.
+- Tests cover:
+  - many overwrites then one restore, for yours and for a built-in preset;
+  - reopening at each step;
+  - a second restore refused;
+  - an unknown name refused.
+
+**4. Beyond other EQs.** Most EQs either refuse to touch built-in presets or overwrite
+them for good. SkyEQ lets you tune any of them and always keeps the way back to the
+original, with no history to manage.
+
+**5. Files.**
+
+- Your presets' folder holds `built-in/`, your edits of built-in presets, and
+  `originals/`, the originals of yours, under their own file names.
+- Neither is a preset folder of its own: a file there that matches no preset is reported
+  and skipped.
+
 ## Approval log
 
 | Card | Status | Date |
@@ -1768,3 +1827,4 @@ drawn.
 | R-9 Measurement, part three: the microphone and the Measure screen | **Self-approved** (D34), for your review; built 2026-12-08 | 2026-12-08 |
 | R-10 macOS, part one: one result on every system, and the window on the Mac | **Approved** (D38) | 2026-12-08 |
 | R-11 The app icon and the tray glyph, per system | **Approved** (D40) | 2026-12-08 |
+| R-12 Presets you can overwrite with one way back; a simpler window | **Approved** (D41) | 2026-12-08 |

@@ -12,7 +12,7 @@ Item {
         { key: "measure", label: "Measure", ready: true }
     ]
 
-    Wordmark { id: mark; x: Theme.margin; section: "0.5" }
+    Wordmark { id: mark; x: Theme.margin; section: Store.version }
     MouseArea {
         objectName: "menuButton"
         x: mark.x - 8; width: 30 + 8; height: 56

@@ -161,6 +161,10 @@ pub mod qobject {
         #[qinvokable]
         fn save_preset(self: Pin<&mut EqPanel>, name: &QString) -> bool;
         #[qinvokable]
+        fn preset_named(self: &EqPanel, name: &QString) -> QString;
+        #[qinvokable]
+        fn restore_preset(self: Pin<&mut EqPanel>, name: &QString);
+        #[qinvokable]
         fn import_preset(self: Pin<&mut EqPanel>, url: &QUrl);
         #[qinvokable]
         fn export_preset(self: Pin<&mut EqPanel>, url: &QUrl);

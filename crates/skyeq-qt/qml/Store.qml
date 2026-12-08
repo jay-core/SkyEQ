@@ -46,7 +46,9 @@ QtObject {
     readonly property bool dirty: v.preset.modified
     readonly property var presets: v.presets
     readonly property int preset: v.preset.index === null || v.preset.index === undefined ? -1 : v.preset.index
-    readonly property var cur: ({ name: v.preset.name, kind: preset >= 0 ? presets[preset].kind : "STD" })
+    readonly property var cur: ({ name: v.preset.name, kind: preset >= 0 ? presets[preset].kind : "STD", edited: preset >= 0 && presets[preset].edited === true })
+    readonly property string version: (v.version || "").split(".").slice(0, 2).join(".")
+    readonly property string system: Qt.platform.os === "windows" ? "Windows" : Qt.platform.os === "osx" || Qt.platform.os === "macos" ? "macOS" : "Linux"
     readonly property var sims: JSON.parse(EqPanel.simulations)
     readonly property var measure: JSON.parse(EqPanel.measurement)
     readonly property int sim: v.simulation === null || v.simulation === undefined ? -1 : v.simulation

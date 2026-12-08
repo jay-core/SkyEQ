@@ -29,16 +29,14 @@ fn millis(at: SystemTime) -> f64 {
 
 /// The presets in the title row's order: the built-in ones, then yours.
 fn presets(panel: &EqPanelRust) -> Vec<Value> {
-    let builtin = panel
-        .library
-        .builtin()
-        .iter()
-        .map(|p| json!({ "name": p.name, "kind": "STD" }));
-    let yours = panel
-        .library
-        .yours()
-        .iter()
-        .map(|s| json!({ "name": s.preset.name, "kind": "USER" }));
+    let builtin =
+        panel.library.builtin().iter().map(
+            |p| json!({ "name": p.name, "kind": "STD", "edited": panel.library.edited(&p.name) }),
+        );
+    let yours =
+        panel.library.yours().iter().map(
+            |s| json!({ "name": s.preset.name, "kind": "USER", "edited": s.original.is_some() }),
+        );
     builtin.chain(yours).collect()
 }
 
@@ -234,6 +232,7 @@ pub(crate) fn view(panel: &EqPanelRust, model: &EqPanelModel) -> String {
         "live": panel.system.live(),
         "playing": panel.listen.running.is_some(),
         "source": panel.listen.source_name(),
+        "version": env!("CARGO_PKG_VERSION"),
     })
     .to_string()
 }

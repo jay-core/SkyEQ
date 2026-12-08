@@ -232,7 +232,9 @@ Window {
         { name: "17-measure", run: () => { Store.screen = "measure"; EqPanel.measureOffline() } },
         { name: "18-g12-edges", run: () => { Store.setLayout("g12"); Store.flatten(); EqPanel.setGain(2, 12); EqPanel.setGain(3, 12); EqPanel.setGain(8, -12); EqPanel.select(2) } },
         { name: "19-g31-edges", run: () => { Store.setLayout("g31"); Store.flatten(); EqPanel.setGain(5, 12); EqPanel.setGain(24, -12); EqPanel.select(24) } },
-        { name: "20-output-list", run: () => { Store.outputsOpen = true } }
+        { name: "20-output-list", run: () => { Store.outputsOpen = true } },
+        { name: "21-save-over", run: () => { Store.outputsOpen = false; Store.setLayout("g31"); EqPanel.applyBuiltin(6); EqPanel.setGain(3, 4); menu.startNaming() } },
+        { name: "22-edited", run: () => { menu.commit() } }
     ]
     function nextShot() {
         planAt++

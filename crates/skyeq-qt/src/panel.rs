@@ -20,7 +20,7 @@ use skyeq_core::params::{Seal, Transition};
 use skyeq_core::units::{Decibels, SampleRate, Unit};
 use skyeq_engine::device::{ClassDefaults, DeviceClass, DeviceProfile};
 use skyeq_engine::layout::Region;
-use skyeq_engine::solver::{GraphicSolver, MinimaxAdaptive, grid_freq};
+use skyeq_engine::solver::{MinimaxAdaptive, grid_freq};
 
 use crate::bridge::qobject;
 use crate::listen::ListenState;
@@ -134,7 +134,7 @@ impl Default for EqPanelRust {
         let notice = notice.or(system_note).or(measure_note);
         let model = studio.panel();
         let listen = ListenState::default();
-        let status = status_line(&studio, &listen, &system, notice.as_deref());
+        let status = status_line(&listen, &system, notice.as_deref());
         let preset_name = presets::preset_label(&Apply::state(studio.session()).sound);
         let mut panel = Self {
             preset_name: QString::from(preset_name.as_str()),
@@ -181,32 +181,16 @@ impl Default for EqPanelRust {
     }
 }
 
-/// The status line: the system-wide sound, what plays, an imported preset's
-/// preamp, what protects the sound and how it is rendered; or the last
-/// action's notice.
-fn status_line(
-    studio: &Studio<Solver>,
-    listen: &ListenState,
-    system: &SystemState,
-    notice: Option<&str>,
-) -> String {
+/// The status line, in plain words: the system-wide sound and what plays
+/// (card R-12); or the last action's notice. The preamp is at the bar's
+/// left, Protect in the menu's Details.
+fn status_line(listen: &ListenState, system: &SystemState, notice: Option<&str>) -> String {
     notice.map_or_else(
         || {
             let playing = listen
                 .describe()
                 .unwrap_or_else(|| "Stopped: press Play to hear it".to_owned());
-            let preamp = Apply::state(studio.session()).sound.preamp.get();
-            let preamp = if preamp == 0.0 {
-                String::new()
-            } else {
-                format!(" · preamp {preamp:.1} dB")
-            };
-            format!(
-                "{} · {playing}{preamp} · Protect on · boost ceiling +{:.0} dB · {} solver",
-                system.describe(),
-                studio.max_boost().get(),
-                Solver::NAME,
-            )
+            format!("{} · {playing}", system.describe())
         },
         str::to_owned,
     )
@@ -396,12 +380,7 @@ impl qobject::EqPanel {
         let preset_name = presets::preset_label(&state.sound);
         let (can_undo, can_redo) = (session.can_undo(), session.can_redo());
         let panel = self.rust();
-        let status = status_line(
-            &panel.studio,
-            &panel.listen,
-            &panel.system,
-            panel.notice.as_deref(),
-        );
+        let status = status_line(&panel.listen, &panel.system, panel.notice.as_deref());
         let (playing, source) = (panel.listen.running.is_some(), panel.listen.source_name());
         let (live, output) = (panel.system.live(), panel.system.output_text());
         let builtin_count = count(panel.library.builtin().len());

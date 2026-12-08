@@ -113,22 +113,33 @@ impl qobject::EqPanel {
         }
     }
 
-    /// Saves the sound as one of your presets called `name`, then loads it,
-    /// so the header shows its name. Returns false if it was refused; the
+    /// Saves the sound as the preset called `name`, then loads it, so the
+    /// header shows its name. A new name makes a preset of yours; the name
+    /// of a built-in preset or one of yours overwrites it, and its original
+    /// is kept to restore (card R-12). Returns false if it was refused; the
     /// reason is in the status line.
     pub(crate) fn save_preset(mut self: Pin<&mut Self>, name: &QString) -> bool {
         let sound = Apply::state(self.rust().studio.session())
             .sound
             .to_preset("");
-        let saved = self
-            .as_mut()
-            .rust_mut()
-            .library
-            .save_as(&sound, &String::from(name))
-            .map(|s| (s.preset.clone(), shown(&s.file)));
+        let name = String::from(name);
+        let library = &mut self.as_mut().rust_mut().library;
+        let saved = match library.named(&name).map(str::to_owned) {
+            Some(existing) => library.overwrite(&sound, &existing).map(|p| {
+                (
+                    format!("Saved over \"{}\"; its original is kept", p.name),
+                    p,
+                )
+            }),
+            None => library.save_as(&sound, &name).map(|s| {
+                (
+                    format!("Saved \"{}\" as {}", s.preset.name, shown(&s.file)),
+                    s.preset.clone(),
+                )
+            }),
+        };
         match saved {
-            Ok((preset, file)) => {
-                let note = format!("Saved \"{}\" as {file}", preset.name);
+            Ok((note, preset)) => {
                 self.load(preset, note);
                 true
             }
@@ -136,6 +147,33 @@ impl qobject::EqPanel {
                 self.tell(&e);
                 false
             }
+        }
+    }
+
+    /// The exact name of the preset called `name` (case ignored), or empty
+    /// if there is none: saving under it overwrites that one.
+    pub(crate) fn preset_named(&self, name: &QString) -> QString {
+        QString::from(
+            self.rust()
+                .library
+                .named(&String::from(name))
+                .unwrap_or_default(),
+        )
+    }
+
+    /// Brings back the original of the preset called `name` and loads it.
+    pub(crate) fn restore_preset(mut self: Pin<&mut Self>, name: &QString) {
+        let restored = self
+            .as_mut()
+            .rust_mut()
+            .library
+            .restore(&String::from(name));
+        match restored {
+            Ok(preset) => {
+                let note = format!("Restored the original \"{}\"", preset.name);
+                self.load(preset, note);
+            }
+            Err(e) => self.tell(&e),
         }
     }
 

@@ -5,6 +5,13 @@
 //! file that is flushed to disk and then renamed over the target, so a crash
 //! leaves the old file or the new one, never half of one. A file in the folder
 //! that cannot be read is listed with its reason and skipped; the rest load.
+//!
+//! Any preset can be overwritten, as often as you like, and each keeps one
+//! original to go back to (card R-12): a built-in preset as SkyEQ ships it,
+//! one of yours as it was before its first overwrite. Never the versions in
+//! between. Your edit of a built-in preset is a file in `built-in/`; the
+//! original of one of yours is a copy in `originals/`, under the same file
+//! name. Restoring removes the edit, or moves the original back.
 
 use core::fmt;
 use std::fs;
@@ -23,6 +30,12 @@ const MAX_NAME: usize = 80;
 
 /// Most copies of one name (" 2" … " 999") an import or a file name tries.
 const MAX_COPIES: u32 = 999;
+
+/// The folder, in yours, of your edits of built-in presets.
+const EDITS: &str = "built-in";
+
+/// The folder, in yours, of the originals of your overwritten presets.
+const ORIGINALS: &str = "originals";
 
 /// Why a library action failed.
 #[derive(Debug)]
@@ -62,6 +75,9 @@ pub struct Saved {
     pub preset: Preset,
     /// Its file.
     pub file: PathBuf,
+    /// The copy of it from before its first overwrite, if it was
+    /// overwritten.
+    pub original: Option<PathBuf>,
 }
 
 /// The presets you can pick.
@@ -69,8 +85,12 @@ pub struct Saved {
 pub struct Library {
     /// Your presets' folder.
     dir: PathBuf,
-    /// The built-in presets, in menu order.
+    /// The built-in presets, in menu order, with your edits in place.
     builtin: Vec<Preset>,
+    /// The built-in presets as SkyEQ ships them.
+    shipped: Vec<Preset>,
+    /// Which built-in presets you edited.
+    edited: Vec<bool>,
     /// The sound-system simulations, in card order.
     simulations: Vec<Preset>,
     /// Yours, by name.
@@ -84,9 +104,12 @@ impl Library {
     /// empty; it is made on the first save.
     #[must_use]
     pub fn open(dir: PathBuf) -> Self {
+        let shipped = builtin::presets();
         let mut library = Self {
             dir,
-            builtin: builtin::presets(),
+            builtin: shipped.clone(),
+            edited: vec![false; shipped.len()],
+            shipped,
             simulations: builtin::simulations(),
             yours: Vec::new(),
             problems: Vec::new(),
@@ -105,13 +128,56 @@ impl Library {
             match preset {
                 Ok(mut preset) => {
                     preset.kind = PresetKind::Yours;
-                    library.yours.push(Saved { preset, file });
+                    let original = library.original_of(&file).filter(|o| o.is_file());
+                    library.yours.push(Saved {
+                        preset,
+                        file,
+                        original,
+                    });
                 }
                 Err(e) => library.problems.push(e.to_string()),
             }
         }
+        library.read_edits();
         library.sort();
         library
+    }
+
+    /// Puts your edits of built-in presets in place of the shipped ones.
+    fn read_edits(&mut self) {
+        let Ok(entries) = fs::read_dir(self.dir.join(EDITS)) else {
+            return;
+        };
+        for (file, preset) in read_folder(entries) {
+            let at = self
+                .shipped
+                .iter()
+                .position(|p| self.edit_file(&p.name) == file);
+            match (preset, at) {
+                (Ok(preset), Some(i)) => {
+                    self.put_edit(i, &preset);
+                }
+                (Ok(_), None) => self.problems.push(format!(
+                    "{}: not one of the built-in presets",
+                    file_name(&file)
+                )),
+                (Err(e), _) => self.problems.push(e.to_string()),
+            }
+        }
+    }
+
+    /// Puts `preset`'s sound in place of built-in preset `i`, under its own
+    /// name and kind, and returns it.
+    fn put_edit(&mut self, i: usize, preset: &Preset) -> Option<Preset> {
+        let shipped = self.shipped.get(i)?;
+        let edit = Preset {
+            name: shipped.name.clone(),
+            kind: shipped.kind,
+            ..preset.clone()
+        };
+        *self.builtin.get_mut(i)? = edit.clone();
+        *self.edited.get_mut(i)? = true;
+        Some(edit)
     }
 
     /// The built-in presets, in menu order.
@@ -202,9 +268,149 @@ impl Library {
     /// True if a built-in preset or one of yours is called `name` (case
     /// ignored).
     fn taken(&self, name: &str) -> bool {
-        let same = |other: &str| other.trim().eq_ignore_ascii_case(name.trim());
-        self.builtin.iter().any(|p| same(&p.name))
-            || self.yours.iter().any(|s| same(&s.preset.name))
+        self.named(name).is_some()
+    }
+
+    /// The exact name of the built-in preset or one of yours called `name`
+    /// (case and spaces around it ignored), if there is one.
+    #[must_use]
+    pub fn named(&self, name: &str) -> Option<&str> {
+        self.builtin
+            .iter()
+            .map(|p| p.name.as_str())
+            .chain(self.yours.iter().map(|s| s.preset.name.as_str()))
+            .find(|other| same_name(other, name))
+    }
+
+    /// True if the preset called `name` was overwritten and its original is
+    /// kept, so [`Library::restore`] can bring it back.
+    #[must_use]
+    pub fn edited(&self, name: &str) -> bool {
+        let built_in = self
+            .builtin
+            .iter()
+            .zip(&self.edited)
+            .any(|(p, e)| *e && same_name(&p.name, name));
+        built_in
+            || self
+                .yours
+                .iter()
+                .any(|s| s.original.is_some() && same_name(&s.preset.name, name))
+    }
+
+    /// Writes `preset`'s sound over the built-in preset or one of yours
+    /// called `name`, which keeps its name and kind. The first overwrite
+    /// keeps the original; later ones only replace your version.
+    ///
+    /// # Errors
+    /// [`LibraryError::Name`] if there is no such preset,
+    /// [`LibraryError::Io`] if a file cannot be read or written (the
+    /// preset is then as it was).
+    pub fn overwrite(&mut self, preset: &Preset, name: &str) -> Result<Preset, LibraryError> {
+        let missing =
+            || LibraryError::Name(format!("There is no preset called \"{}\"", name.trim()));
+        if let Some(i) = self.builtin.iter().position(|p| same_name(&p.name, name)) {
+            let shipped = self.shipped.get(i).ok_or_else(missing)?;
+            let edit = Preset {
+                name: shipped.name.clone(),
+                kind: shipped.kind,
+                ..preset.clone()
+            };
+            write_atomic(&self.edit_file(&shipped.name), &encode(&edit)?)?;
+            return self.put_edit(i, &edit).ok_or_else(missing);
+        }
+        let i = self
+            .yours
+            .iter()
+            .position(|s| same_name(&s.preset.name, name))
+            .ok_or_else(missing)?;
+        let saved = self.yours.get(i).ok_or_else(missing)?;
+        let file = saved.file.clone();
+        let mut original = saved.original.clone();
+        let edit = Preset {
+            name: saved.preset.name.clone(),
+            kind: PresetKind::Yours,
+            ..preset.clone()
+        };
+        if original.is_none() {
+            let keep = self.original_of(&file).ok_or_else(missing)?;
+            let text = fs::read_to_string(&file).map_err(|error| LibraryError::Io {
+                file: file.clone(),
+                error,
+            })?;
+            write_atomic(&keep, &text)?;
+            original = Some(keep);
+        }
+        write_atomic(&file, &encode(&edit)?)?;
+        if let Some(slot) = self.yours.get_mut(i) {
+            slot.preset = edit.clone();
+            slot.original = original;
+        }
+        Ok(edit)
+    }
+
+    /// Brings back the original of the preset called `name`: the built-in
+    /// one as SkyEQ ships it, or yours as it was before its first
+    /// overwrite. The original is not kept after that: it is the preset
+    /// again.
+    ///
+    /// # Errors
+    /// [`LibraryError::Name`] if there is no such preset or it has no
+    /// original, [`LibraryError::Io`] or [`LibraryError::Codec`] if the
+    /// original cannot be read or put back (the preset is then as it was).
+    pub fn restore(&mut self, name: &str) -> Result<Preset, LibraryError> {
+        let none = || LibraryError::Name(format!("\"{}\" has no original to restore", name.trim()));
+        if let Some(i) = self.builtin.iter().position(|p| same_name(&p.name, name)) {
+            if !self.edited.get(i).copied().unwrap_or(false) {
+                return Err(none());
+            }
+            let shipped = self.shipped.get(i).cloned().ok_or_else(none)?;
+            let edit = self.edit_file(&shipped.name);
+            match fs::remove_file(&edit) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(LibraryError::Io { file: edit, error }),
+            }
+            if let Some(slot) = self.builtin.get_mut(i) {
+                *slot = shipped.clone();
+            }
+            if let Some(edited) = self.edited.get_mut(i) {
+                *edited = false;
+            }
+            return Ok(shipped);
+        }
+        let i = self
+            .yours
+            .iter()
+            .position(|s| same_name(&s.preset.name, name))
+            .ok_or_else(none)?;
+        let saved = self.yours.get(i).ok_or_else(none)?;
+        let original = saved.original.clone().ok_or_else(none)?;
+        let file = saved.file.clone();
+        let mut preset = read(&original, |text| SkyEqToml.decode(text))?;
+        preset.kind = PresetKind::Yours;
+        fs::rename(&original, &file).map_err(|error| LibraryError::Io {
+            file: original.clone(),
+            error,
+        })?;
+        if let Some(slot) = self.yours.get_mut(i) {
+            slot.preset = preset.clone();
+            slot.original = None;
+        }
+        self.sort();
+        Ok(preset)
+    }
+
+    /// The file of your edit of the built-in preset `name`.
+    fn edit_file(&self, name: &str) -> PathBuf {
+        self.dir
+            .join(EDITS)
+            .join(format!("{}{EXTENSION}", stem(name)))
+    }
+
+    /// Where the original of your preset file `file` is kept.
+    fn original_of(&self, file: &Path) -> Option<PathBuf> {
+        file.file_name().map(|n| self.dir.join(ORIGINALS).join(n))
     }
 
     /// Writes `preset` as yours, called `name`, into a file of its own.
@@ -212,17 +418,13 @@ impl Library {
         let mut preset = preset.clone();
         name.clone_into(&mut preset.name);
         preset.kind = PresetKind::Yours;
-        let text = SkyEqToml
-            .encode(&preset)
-            .map_err(|error| LibraryError::Codec {
-                file: name.to_owned(),
-                error,
-            })?;
+        let text = encode(&preset)?;
         let file = self.free_file(name)?;
         write_atomic(&file, &text)?;
         self.yours.push(Saved {
             preset,
             file: file.clone(),
+            original: None,
         });
         self.sort();
         self.yours
@@ -233,17 +435,7 @@ impl Library {
 
     /// A file in the folder for `name` that does not exist yet.
     fn free_file(&self, name: &str) -> Result<PathBuf, LibraryError> {
-        let stem: String = name
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() || " -_()".contains(c) {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        let stem = stem.trim();
+        let stem = stem(name);
         (1..=MAX_COPIES)
             .map(|n| {
                 let numbered = if n == 1 {
@@ -253,7 +445,7 @@ impl Library {
                 };
                 self.dir.join(numbered)
             })
-            .find(|p| !p.exists())
+            .find(|p| !p.exists() && self.original_of(p).is_none_or(|o| !o.exists()))
             .ok_or_else(|| LibraryError::Name(format!("no free file name for \"{name}\"")))
     }
 
@@ -261,6 +453,38 @@ impl Library {
     fn sort(&mut self) {
         self.yours.sort_by_key(|s| s.preset.name.to_lowercase());
     }
+}
+
+/// True if `a` and `b` name the same preset: case and spaces around them
+/// ignored.
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// `name` as a file name: letters, digits, spaces and `-_()` kept, the rest
+/// `_`.
+fn stem(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " -_()".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// `preset` as a SkyEQ TOML file.
+fn encode(preset: &Preset) -> Result<String, LibraryError> {
+    SkyEqToml
+        .encode(preset)
+        .map_err(|error| LibraryError::Codec {
+            file: preset.name.clone(),
+            error,
+        })
 }
 
 /// A preset file: ends in `.toml`, not hidden (temporary files are).
@@ -368,7 +592,7 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), LibraryError> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skyeq_core::units::Unit;
+    use skyeq_core::units::{Decibels, Unit};
     use skyeq_engine::preset::Curve;
 
     fn vocal() -> Preset {
@@ -395,6 +619,89 @@ mod tests {
         // No temporary file is left behind.
         let left: Vec<_> = fs::read_dir(folder.0.join("presets")).unwrap().collect();
         assert_eq!(left.len(), 1);
+    }
+
+    fn bass() -> Preset {
+        builtin::presets().into_iter().nth(1).unwrap()
+    }
+
+    fn sound_of(lib: &Library, name: &str) -> Preset {
+        lib.builtin()
+            .iter()
+            .chain(lib.yours().iter().map(|s| &s.preset))
+            .find(|p| p.name == name)
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn yours_overwrites_often_and_restores_once_to_its_first_version() {
+        let folder = TestFolder::new("library-overwrite");
+        let dir = folder.0.join("presets");
+        let mut lib = Library::open(dir.clone());
+        lib.save_as(&vocal(), "Mine").unwrap();
+        assert!(!lib.edited("Mine"));
+        let first = lib.overwrite(&bass(), " mine ").unwrap();
+        assert_eq!(
+            (first.name.as_str(), first.kind),
+            ("Mine", PresetKind::Yours)
+        );
+        assert_eq!(first.curve, bass().curve);
+        lib.overwrite(
+            &Preset {
+                preamp: Decibels::try_new(-2.0).unwrap(),
+                ..bass()
+            },
+            "Mine",
+        )
+        .unwrap();
+        assert!(lib.edited("MINE"));
+        let reopened = Library::open(dir.clone());
+        assert!(reopened.edited("Mine"));
+        assert_eq!(sound_of(&reopened, "Mine").preamp.get(), -2.0);
+        let back = lib.restore("Mine").unwrap();
+        assert_eq!((back.curve, back.preamp), (vocal().curve, vocal().preamp));
+        assert!(!lib.edited("Mine"));
+        assert!(matches!(lib.restore("Mine"), Err(LibraryError::Name(_))));
+        let reopened = Library::open(dir.clone());
+        assert_eq!(sound_of(&reopened, "Mine").curve, vocal().curve);
+        assert!(!reopened.edited("Mine") && reopened.problems.is_empty());
+        assert_eq!(fs::read_dir(dir.join(ORIGINALS)).unwrap().count(), 0);
+        // Overwriting again keeps the restored sound as the original.
+        lib.overwrite(&bass(), "Mine").unwrap();
+        assert_eq!(lib.restore("Mine").unwrap().curve, vocal().curve);
+    }
+
+    #[test]
+    fn a_built_in_preset_overwrites_and_restores_as_shipped() {
+        let folder = TestFolder::new("library-builtin");
+        let dir = folder.0.join("presets");
+        let mut lib = Library::open(dir.clone());
+        let flat = sound_of(&lib, "Flat");
+        let edit = lib.overwrite(&vocal(), "flat").unwrap();
+        assert_eq!((edit.name.as_str(), edit.kind), ("Flat", flat.kind));
+        lib.overwrite(&bass(), "Flat").unwrap();
+        assert_eq!(sound_of(&lib, "Flat").curve, bass().curve);
+        assert!(lib.yours().is_empty() && lib.problems.is_empty());
+        let reopened = Library::open(dir.clone());
+        assert!(reopened.edited("Flat") && reopened.problems.is_empty());
+        assert_eq!(sound_of(&reopened, "Flat").curve, bass().curve);
+        assert_eq!(lib.restore("Flat").unwrap(), flat);
+        assert!(matches!(lib.restore("Flat"), Err(LibraryError::Name(_))));
+        let reopened = Library::open(dir.clone());
+        assert_eq!(sound_of(&reopened, "Flat"), flat);
+        assert!(!reopened.edited("Flat"));
+        // Save as still never overwrites, and only presets that exist can be.
+        assert!(matches!(
+            lib.save_as(&vocal(), "Flat"),
+            Err(LibraryError::Name(_))
+        ));
+        assert!(matches!(
+            lib.overwrite(&vocal(), "Nope"),
+            Err(LibraryError::Name(_))
+        ));
+        assert_eq!(lib.named(" FLAT "), Some("Flat"));
+        assert_eq!(lib.named("Nope"), None);
     }
 
     #[test]

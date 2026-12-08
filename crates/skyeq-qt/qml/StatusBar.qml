@@ -11,10 +11,10 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         color: Store.bypassed ? Theme.fg : Theme.sub
         text: Store.bypassed ? "Bypassed · Protect stays on" :
-              (sb.bands ? Store.centers.length + " bands · accuracy ±" + Store.accuracy.toFixed(2) + " dB"
-                        : Store.layout === "param" ? Store.nodes.length + " filters · exact curve"
-                        : Store.layout === "spectrum" ? "Analyzer · 31 bands under the curve"
-                        : "Macros on 31 bands · accuracy ±" + Store.accuracy.toFixed(2) + " dB")
+              (sb.bands ? Store.centers.length + " bands"
+                        : Store.layout === "param" ? Store.nodes.length + " filters"
+                        : Store.layout === "spectrum" ? "Analyzer"
+                        : "Simple")
               + " · preamp " + Store.fmtDb(Store.preamp) + " dB"
     }
     Mono {

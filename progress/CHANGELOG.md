@@ -3,6 +3,34 @@
 One entry per app version (card R-1). Each entry says what you can try, what is measured,
 and what is not there yet. Run it with `tools/run.sh`.
 
+## 1.0 — overwrite presets with one way back; Save leads to Presets; a simpler window (2026-12-08, card R-12, D41)
+
+**Done.**
+
+- **Overwrite any preset.** Save, then give a name that is already a preset (built-in or
+  yours). Before you press Enter, the hint says which preset it saves over. Overwrite as
+  often as you like.
+- **One restore.** Each preset keeps one original:
+  - a built-in preset as SkyEQ ships it;
+  - one of yours as it was before its first overwrite.
+
+  Its row says **edited** and has **Restore**, which brings the original back and loads
+  it. The versions in between are not kept.
+- **Save leads to Presets.** Save and Ctrl+S open the menu with Presets at the top and
+  the name field ready, filled with the preset you are on.
+- **Simpler.**
+  - The menu reads Presets, Output, Listen, Settings. Sound chain, Device health and
+    Activity are under **Details**, closed at first.
+  - The readout shows band, frequency and gain.
+  - The status line names only the system-wide state and what plays.
+  - The version shown is the app's own, 1.0.
+
+| Check | Target | Measured | |
+|---|---|---|---|
+| Yours: many overwrites, one restore | the first version comes back; a second restore is refused; the next overwrite keeps the original again | as expected, also after reopening | pass |
+| Built-in: overwrite and restore | your edit replaces it in the list and the tray; restore gives the shipped preset; save as still refuses its name | as expected, also after reopening | pass |
+| The window | the field opens on top of the menu, filled, with the save-over hint; the edited row shows Restore | shots `21-save-over`, `22-edited` | pass |
+
 ## P9b-2b — pick the output in SkyEQ (2026-12-08, approved by you)
 
 **Done.** The output name at the top of the window (the "↓") now opens a list of every

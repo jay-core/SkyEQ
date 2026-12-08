@@ -3,7 +3,7 @@ import QtQuick
 Item {
     id: t
     height: 56
-    readonly property string kindWord: Store.cur.kind === "SIM" ? "Simulation" : Store.cur.kind === "USER" ? "Yours" : Store.preset < 0 ? "No preset" : "Built-in"
+    readonly property string kindWord: Store.cur.kind === "SIM" ? "Simulation" : Store.cur.kind === "USER" ? (Store.cur.edited ? "Yours · edited" : "Yours") : Store.preset < 0 ? "No preset" : Store.cur.edited ? "Built-in · edited" : "Built-in"
     signal saveAs()
 
     Column {

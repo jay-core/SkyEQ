@@ -34,9 +34,6 @@ Item {
                     Txt { objectName: "bandGain"; text: Store.fmtDb(b.band.gain, Store.fine ? 2 : 1); font.pixelSize: 40; font.weight: Font.Light; tracking: -0.03; lineHeightMode: Text.FixedHeight; lineHeight: 40 }
                     Cap { anchors.bottom: parent.bottom; anchors.bottomMargin: 4; text: "dB"; font.capitalization: Font.MixedCase; color: Theme.sub }
                 }
-                Field { anchors.verticalCenter: parent.verticalCenter; ink: Theme.fg; subInk: Theme.sub; label: "Band gain"; value: Store.fmtDb(b.band.solved, 2) + " dB" }
-                Field { visible: !b.spectrum; anchors.verticalCenter: parent.verticalCenter; ink: Theme.fg; subInk: Theme.sub; label: "Curve here"; value: Store.fmtDb(Store.achievedAt(b.band.hz), 2) + " dB" }
-                Field { visible: !b.spectrum; anchors.verticalCenter: parent.verticalCenter; ink: Theme.fg; subInk: Theme.sub; label: "Curve accuracy"; value: "±" + Store.accuracy.toFixed(2) + " dB" }
                 Field { visible: b.spectrum; anchors.verticalCenter: parent.verticalCenter; ink: Theme.fg; subInk: Theme.sub; label: "Short-term"; value: Store.analysis && Store.level > -119.9 ? Store.fmtDb(Store.level, 1) + " LUFS" : "—" }
                 Field { visible: b.spectrum; anchors.verticalCenter: parent.verticalCenter; ink: Theme.fg; subInk: Theme.sub; label: "True peak"; value: Store.analysis && Store.truePeak > -119.9 ? Store.fmtDb(Store.truePeak, 1) + " dBTP" : "—" }
                 Field { visible: b.spectrum; anchors.verticalCenter: parent.verticalCenter; ink: Theme.fg; subInk: Theme.sub; label: "Correlation"; value: Store.analysis ? (Store.correlation >= 0 ? "+" : "−") + Math.abs(Store.correlation).toFixed(2) : "—" }
