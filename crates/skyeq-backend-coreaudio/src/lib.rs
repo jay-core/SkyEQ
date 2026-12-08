@@ -3,13 +3,13 @@
 //! The same doors as the PipeWire backend on Linux, so the window's code is
 //! the same on both (card R-10):
 //!
-//! - [`system::start`]: the system-wide sound, through a Core Audio process
+//! - `system::start`: the system-wide sound, through a Core Audio process
 //!   tap (macOS 14.2 and later): nothing to install, and the apps play as
 //!   before the moment SkyEQ stops;
-//! - [`play`]: Listen and Measure's sound, to the default output or one
+//! - `play`: Listen and Measure's sound, to the default output or one
 //!   output, at any rate;
-//! - [`record`]: the microphone, for Measure;
-//! - [`graph_rate`]: the default output's rate, which the chain is rendered
+//! - `record`: the microphone, for Measure;
+//! - `graph_rate`: the default output's rate, which the chain is rendered
 //!   for.
 //!
 //! The Core Audio calls are in `src/coreaudio.m`, compiled by the command-line
