@@ -1,22 +1,25 @@
 //! # skyeq-backend-api — the one door to the OS (concept card P1-8)
 //!
 //! An OS backend moves samples and reports device events; it makes no
-//! decisions about sound. Each backend (PipeWire, Windows, Core Audio, iOS)
-//! is its own crate, arrives in its own phase, and implements
-//! [`AudioBackend`]. This crate itself has no OS code.
+//! decisions about sound. Each backend (PipeWire, Core Audio, Windows) is
+//! its own crate and arrives in its own phase. This crate itself has no OS
+//! code. [`host`] holds what the window hands every stream host and what
+//! they report back (card R-10).
 //!
 //! ## Two host shapes, one core
 //!
 //! | Shape | Who runs the audio loop | Used by | Talks to SkyEQ through |
 //! |---|---|---|---|
-//! | **Stream host** | SkyEQ's own process | Linux (L1, PipeWire virtual sink), iOS (I1) | [`AudioBackend`] |
-//! | **In-process host** | the OS audio process | Windows (W1, APO), macOS (M2, HAL plug-in) | the C ABI in `skyeq-ffi` |
+//! | **Stream host** | SkyEQ's own process | Linux (L1, PipeWire virtual sink), macOS (M2, HAL loopback, card R-7) | [`host`], [`AudioBackend`] |
+//! | **In-process host** | the OS audio process | Windows (W1, APO) | the C ABI in `skyeq-ffi` |
 //!
 //! Both end in the same [`Processor`], so the same settings give the same
 //! samples on every OS.
 //!
 //! Phase 1 holds declarations only.
 #![forbid(unsafe_code)]
+
+pub mod host;
 
 use skyeq_core::processor::Processor;
 use skyeq_core::units::{SampleRate, Samples};

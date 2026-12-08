@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use skyeq_backend_api::DeviceKind;
+use skyeq_backend_api::host::OutputInfo;
 
 /// An output (a node of class `Audio/Sink`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -41,18 +42,6 @@ pub(crate) struct Device {
     pub(crate) form_factor: Option<String>,
     /// Its active output routes.
     pub(crate) routes: Vec<Route>,
-}
-
-/// Where SkyEQ's sound goes, as the window shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OutputInfo {
-    /// Identity: the output's name, and its route if it has one. The same
-    /// headphones on the same jack give the same identity after a reboot.
-    pub id: String,
-    /// Words for the status line, as `Headphones`.
-    pub label: String,
-    /// What kind of output it is, as far as the system says.
-    pub kind: DeviceKind,
 }
 
 /// The graph, as far as SkyEQ needs it.
