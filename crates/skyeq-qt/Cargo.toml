@@ -15,8 +15,6 @@ path = "src/main.rs"
 skyeq-core.workspace = true
 skyeq-engine.workspace = true
 skyeq-app.workspace = true
-# Listen's audio output on Linux (card R-1). skyeq-qt is built on the host only.
-skyeq-backend-pipewire.workspace = true
 skyeq-backend-api.workspace = true
 # Portable maths: the same bits on every system (card R-10).
 libm.workspace = true
@@ -27,6 +25,11 @@ cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
 # The window's view, one JSON text per change (card R-4). Already in
 # Cargo.lock through the Qt build tools, so nothing new is downloaded.
 serde_json = "1.0"
+
+# The audio on Linux (cards R-1, R-3). Each system's backend is chosen in
+# src/platform.rs (card R-10); the Mac's and Windows' arrive in P6b and P7b.
+[target.'cfg(target_os = "linux")'.dependencies]
+skyeq-backend-pipewire.workspace = true
 
 [build-dependencies]
 cxx-qt-build = "0.10"

@@ -7,9 +7,11 @@
 mod bridge;
 mod editors;
 mod listen;
+#[cfg(target_os = "linux")]
 mod login;
 mod measure;
 mod panel;
+mod platform;
 mod presets;
 mod system;
 mod tray;

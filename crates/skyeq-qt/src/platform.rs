@@ -1,0 +1,277 @@
+//! The window's one door to the system (card R-10): its audio, its
+//! settings folder and start at login.
+//!
+//! | System | Audio | Settings folder | Start at login |
+//! |---|---|---|---|
+//! | Linux | PipeWire (`skyeq-backend-pipewire`) | `~/.config/skyeq` | the autostart file |
+//! | macOS | not built yet (P6b stage 3) | `~/Library/Application Support/SkyEQ` | not built yet (P6b stage 4) |
+//! | Windows | not built yet (P7b) | `%APPDATA%\SkyEQ` | not built yet (P7b) |
+//!
+//! Where the audio is not built, every call says so and the window shows
+//! it; the handles it would return cannot be made, so nothing pretends to
+//! play. `XDG_CONFIG_HOME`, when set, is SkyEQ's settings home on every
+//! system, so the screenshot run never touches your settings.
+
+use std::path::{Path, PathBuf};
+
+pub(crate) use skyeq_backend_api::host::{OutputInfo, Report, Source, Target};
+
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{
+    Playback, SINK, System, graph_rate, play, record, settings_dir, start, start_at_login,
+};
+#[cfg(target_os = "macos")]
+pub(crate) use macos::settings_dir;
+#[cfg(not(target_os = "linux"))]
+pub(crate) use unbuilt::{Playback, SINK, System, graph_rate, play, record, start, start_at_login};
+#[cfg(target_os = "windows")]
+pub(crate) use windows::settings_dir;
+
+/// `$XDG_CONFIG_HOME`, when it is set to an absolute path.
+pub(crate) fn xdg_config_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+/// The folder named by the environment variable `var`, if set.
+fn env_dir(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var).map(PathBuf::from)
+}
+
+/// `dir` joined to `name`, or `name` alone when `dir` is unknown.
+fn under(dir: Option<PathBuf>, name: &Path) -> PathBuf {
+    dir.unwrap_or_default().join(name)
+}
+
+/// Linux: PipeWire.
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::path::{Path, PathBuf};
+
+    use skyeq_backend_pipewire as backend;
+    use skyeq_backend_pipewire::system::{self, Config};
+
+    pub(crate) use skyeq_backend_pipewire::system::System;
+    pub(crate) use skyeq_backend_pipewire::{Playback, Recording};
+
+    use super::{Source, Target, env_dir, under, xdg_config_home};
+
+    /// SkyEQ's output's name, which Listen plays into while it runs.
+    pub(crate) const SINK: &str = system::SINK_NAME;
+
+    /// A PipeWire error, in the status line's words.
+    fn text(e: &backend::StreamError) -> String {
+        format!("PipeWire: {e:?}")
+    }
+
+    /// The user's settings home: `$XDG_CONFIG_HOME`, else `~/.config`.
+    fn config_home() -> PathBuf {
+        xdg_config_home().unwrap_or_else(|| under(env_dir("HOME"), Path::new(".config")))
+    }
+
+    /// `~/.config/skyeq`.
+    pub(crate) fn settings_dir() -> PathBuf {
+        config_home().join("skyeq")
+    }
+
+    /// Writes or removes the autostart file that starts `exe` in the tray.
+    pub(crate) fn start_at_login(exe: &Path, on: bool) -> Result<(), String> {
+        crate::login::set(&config_home(), exe, on).map_err(|e| e.to_string())
+    }
+
+    /// Plays `fill`'s stereo samples at `rate` Hz to `target`, or to the
+    /// default output.
+    pub(crate) fn play<F>(
+        name: &str,
+        rate: u32,
+        target: Option<Target>,
+        fill: F,
+    ) -> Result<Playback, String>
+    where
+        F: FnMut(&mut [f32]) + Send + 'static,
+    {
+        backend::play(name, rate, target, fill).map_err(|e| text(&e))
+    }
+
+    /// Records `source` at `rate` Hz, handing each buffer to `take`.
+    pub(crate) fn record<F>(
+        name: &str,
+        rate: u32,
+        source: Source,
+        take: F,
+    ) -> Result<Recording, String>
+    where
+        F: FnMut(&[f32]) + Send + 'static,
+    {
+        backend::record(name, rate, source, take).map_err(|e| text(&e))
+    }
+
+    /// The rate the system's audio runs at, if it says.
+    pub(crate) fn graph_rate() -> Option<u32> {
+        system::graph_rate().ok().flatten()
+    }
+
+    /// Starts SkyEQ's output at `rate` Hz, running `effect` on every buffer.
+    pub(crate) fn start<F>(rate: u32, effect: F) -> Result<System, String>
+    where
+        F: FnMut(&mut [f32]) + Send + 'static,
+    {
+        system::start(Config::new(rate), effect).map_err(|e| text(&e))
+    }
+}
+
+/// The Mac's own places.
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::path::{Path, PathBuf};
+
+    use super::{env_dir, under, xdg_config_home};
+
+    /// `~/Library/Application Support/SkyEQ`.
+    pub(crate) fn settings_dir() -> PathBuf {
+        xdg_config_home().map_or_else(
+            || {
+                under(
+                    env_dir("HOME"),
+                    Path::new("Library/Application Support/SkyEQ"),
+                )
+            },
+            |home| home.join("skyeq"),
+        )
+    }
+}
+
+/// Windows' own places.
+#[cfg(target_os = "windows")]
+mod windows {
+    use std::path::{Path, PathBuf};
+
+    use super::{env_dir, under, xdg_config_home};
+
+    /// `%APPDATA%\SkyEQ`.
+    pub(crate) fn settings_dir() -> PathBuf {
+        xdg_config_home().map_or_else(
+            || under(env_dir("APPDATA"), Path::new("SkyEQ")),
+            |home| home.join("skyeq"),
+        )
+    }
+}
+
+/// A system whose audio is not built yet: every call says so.
+#[cfg(not(target_os = "linux"))]
+mod unbuilt {
+    use std::path::Path;
+
+    use super::{Report, Source, Target};
+
+    /// This system's name, as the window says it.
+    #[cfg(target_os = "macos")]
+    const SYSTEM: &str = "macOS";
+    /// This system's name, as the window says it.
+    #[cfg(target_os = "windows")]
+    const SYSTEM: &str = "Windows";
+    /// This system's name, as the window says it.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    const SYSTEM: &str = "this system";
+
+    /// What the window shows in place of sound.
+    fn unbuilt() -> String {
+        format!("No audio on {SYSTEM} yet")
+    }
+
+    /// Never used: nothing plays here yet.
+    pub(crate) const SINK: &str = "";
+
+    /// A playback stream; none can start here yet.
+    pub(crate) enum Playback {}
+
+    impl Playback {
+        /// Stops the stream.
+        pub(crate) fn stop(self) {
+            match self {}
+        }
+    }
+
+    /// A capture stream; none can start here yet.
+    pub(crate) enum Recording {}
+
+    impl Recording {
+        /// Stops the stream.
+        pub(crate) fn stop(self) {
+            match self {}
+        }
+    }
+
+    /// SkyEQ's output; it cannot start here yet.
+    pub(crate) enum System {}
+
+    impl System {
+        /// System-wide on or off.
+        pub(crate) fn set_default(&self, _on: bool) {
+            match *self {}
+        }
+
+        /// Reports since the last call.
+        pub(crate) fn reports(&self) -> Vec<Report> {
+            match *self {}
+        }
+
+        /// Dropouts so far.
+        pub(crate) fn gaps(&self) -> u32 {
+            match *self {}
+        }
+
+        /// Gives the default output back and stops.
+        pub(crate) fn stop(self) {
+            match self {}
+        }
+    }
+
+    /// Start at login is not built here yet.
+    pub(crate) fn start_at_login(_exe: &Path, _on: bool) -> Result<(), String> {
+        Err(format!("not built for {SYSTEM} yet"))
+    }
+
+    /// Playback is not built here yet.
+    pub(crate) fn play<F>(
+        _name: &str,
+        _rate: u32,
+        _target: Option<Target>,
+        fill: F,
+    ) -> Result<Playback, String>
+    where
+        F: FnMut(&mut [f32]) + Send + 'static,
+    {
+        drop(fill);
+        Err(unbuilt())
+    }
+
+    /// Capture is not built here yet.
+    pub(crate) fn record<F>(
+        _name: &str,
+        _rate: u32,
+        _source: Source,
+        take: F,
+    ) -> Result<Recording, String>
+    where
+        F: FnMut(&[f32]) + Send + 'static,
+    {
+        drop(take);
+        Err(unbuilt())
+    }
+
+    /// No rate to follow here yet.
+    pub(crate) const fn graph_rate() -> Option<u32> {
+        None
+    }
+
+    /// SkyEQ's output is not built here yet.
+    pub(crate) fn start<F>(_rate: u32, effect: F) -> Result<System, String>
+    where
+        F: FnMut(&mut [f32]) + Send + 'static,
+    {
+        drop(effect);
+        Err(unbuilt())
+    }
+}

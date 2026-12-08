@@ -16,16 +16,16 @@ use skyeq_app::session::Apply;
 use skyeq_app::settings::Settings;
 use skyeq_app::studio::{Studio, StudioError};
 use skyeq_backend_api::DeviceKind;
-use skyeq_backend_pipewire::system::{self, Config, OutputInfo, Report as SystemReport, System};
 use skyeq_core::params::{Seal, Transition};
 use skyeq_core::processor::{Fault, Report};
 use skyeq_core::units::{Rate, SampleRate};
 use skyeq_engine::device::{ClassDefaults, DeviceProfile};
 
 use crate::bridge::qobject;
-use crate::listen::{Chain, pipewire};
+use crate::listen::Chain;
 use crate::panel::ReadingFrom;
 use crate::panel::{SECTIONS, Solver};
+use crate::platform::{self, OutputInfo, Report as SystemReport, System};
 use crate::presets::config_dir;
 
 /// SkyEQ's output, running.
@@ -69,9 +69,7 @@ const fn kind_name(kind: DeviceKind) -> &'static str {
 /// Starts SkyEQ's output at the graph's rate (48 kHz if it has none SkyEQ
 /// renders for), with the studio's sound.
 fn start(studio: &mut Studio<Solver>) -> Result<Running, String> {
-    let rate = system::graph_rate()
-        .ok()
-        .flatten()
+    let rate = platform::graph_rate()
         .and_then(|hz| SampleRate::from_hz(hz).ok())
         .unwrap_or(SampleRate::Hz48000);
     let snap = studio
@@ -80,8 +78,7 @@ fn start(studio: &mut Studio<Solver>) -> Result<Running, String> {
     let (feed, mut effect) =
         listen::open_effect(snap, rate).ok_or_else(|| "the chain could not set up".to_owned())?;
     let chain = Chain::new(feed, effect.latency());
-    let system = system::start(Config::new(rate as u32), move |io| effect.process(io))
-        .map_err(|e| pipewire(&e))?;
+    let system = platform::start(rate as u32, move |io| effect.process(io))?;
     Ok(Running { system, chain })
 }
 
