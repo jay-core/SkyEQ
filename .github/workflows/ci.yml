@@ -147,6 +147,7 @@ jobs:
             test -s qt-archives.txt
             mkdir -p C:/Qt
             while read -r a; do
+              a="${a%$'\r'}"
               echo "Qt archive: $a"
               curl -fsSL "$repo/$pkg/$a" -o qt-part.7z
               7z x -y -bd -o"C:/Qt" qt-part.7z > /dev/null
