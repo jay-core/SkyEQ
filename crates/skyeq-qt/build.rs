@@ -57,11 +57,15 @@ const MORE_PARTS: [&str; 7] = [
 
 /// The tray icon's three states (cards UI-4, R-11), served at
 /// `qrc:/qt/qml/SkyEQ/App/icons/`: the glyph for the macOS menu bar and the
-/// Linux tray, the app icon for the Windows tray. `tools/icons` makes them.
-const ICONS: [&str; 6] = [
+/// Linux tray (the Mac's at 36 pixels, see `tools/icons`), the app icon for
+/// the Windows tray. `tools/icons` makes them.
+const ICONS: [&str; 9] = [
     "icons/tray-on.svg",
     "icons/tray-bypassed.svg",
     "icons/tray-fault.svg",
+    "icons/mac/tray-on.svg",
+    "icons/mac/tray-bypassed.svg",
+    "icons/mac/tray-fault.svg",
     "icons/win/tray-on.ico",
     "icons/win/tray-bypassed.ico",
     "icons/win/tray-fault.ico",

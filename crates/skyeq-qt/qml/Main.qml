@@ -62,6 +62,8 @@ Window {
         visible: EqPanel.showIcon && !win.shooting
         icon.source: Qt.platform.os === "windows"
             ? "qrc:/qt/qml/SkyEQ/App/icons/win/tray-" + EqPanel.trayState + ".ico"
+            : Qt.platform.os === "osx" || Qt.platform.os === "macos"
+            ? "qrc:/qt/qml/SkyEQ/App/icons/mac/tray-" + EqPanel.trayState + ".svg"
             : "qrc:/qt/qml/SkyEQ/App/icons/tray-" + EqPanel.trayState + ".svg"
         icon.mask: true
         tooltip: EqPanel.tooltip
