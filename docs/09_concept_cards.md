@@ -1945,6 +1945,37 @@ as on Sony's app. The EQ shapes the sound, and Bass adds to whatever it hands on
 **4. Not included.** No cut (Bass starts at 0), no Bass in presets' files, and no
 change to the EQ, its bands or its boost ceiling.
 
+## R-16 · Windows, part two: system-wide sound through an APO (P7b)
+
+**1. What.** SkyEQ processes every app's sound on Windows 10 and 11, as Equalizer APO
+does, with the same engine as Linux and the Mac.
+
+- **The APO** (`SkyEqApo.dll`): a small C++ COM object that Windows' audio engine
+  (`audiodg.exe`) loads as each output's endpoint effect. It hands every block to
+  SkyEQ's C ABI (R-5). If the output already had an endpoint effect (a driver's), the
+  APO runs it first, so the driver's processing stays.
+- **Settings:** the APO creates a shared block, `Global\SkyEQ.Params`: a sequence
+  number, an on/off flag and one `skyeq_params`. The window writes each new sound
+  there. A control thread in each APO reads it every 20 ms and calls
+  `skyeq_set_params`; the audio thread only calls `skyeq_process`.
+- **The C ABI, version 2,** also carries Bass (R-15) and Lift (R-14).
+- **Install:** `install-apo.cmd`, run once as administrator, registers the APO and puts
+  it on every active output, keeping each output's original effect, so
+  `uninstall-apo.cmd` puts it back. It turns on audio enhancements for those outputs,
+  allows unsigned effects (`DisableProtectedAudioDG`) and restarts Windows Audio.
+- **The window:** System-wide on Windows means the APO is installed; off makes it pass
+  the sound through untouched. Without the APO, the window says how to install it.
+
+**2. Why.** Asked for: Windows "does not capture the output". An APO is the only way to
+process every app's sound without a kernel driver.
+
+**3. Reliable and predictable.** Formats other than 32-bit float stereo pass through
+untouched. The APO never allocates or blocks on the audio thread. Every C ABI call is
+panic-safe (R-5). Uninstall restores each output's original effect.
+
+**4. Not included yet.** Listen and Measure on Windows, picking outputs in SkyEQ on
+Windows, start at login, and a signed APO.
+
 ## Approval log
 
 | Card | Status | Date |
@@ -1980,3 +2011,4 @@ change to the EQ, its bands or its boost ceiling.
 | R-13 macOS, part two: system-wide sound through Apple's audio tap | **Approved** (D42) | 2026-12-08 |
 | R-14 Louder and fuller on small speakers: Preamp with Lift, Max boost, Bass | **Approved** (D43) | 2026-12-08 |
 | R-15 Bass: a slider of its own that stacks on top of the EQ | **Approved** (D44) | 2026-12-08 |
+| R-16 Windows, part two: system-wide sound through an APO | **Approved** (D45) | 2026-12-09 |

@@ -3,6 +3,20 @@
 One entry per app version (card R-1). Each entry says what you can try, what is measured,
 and what is not there yet. Run it with `tools/run.sh`.
 
+## P7b · R-16 Windows system-wide sound (2026-12-09, card R-16, D45)
+
+**Built.**
+
+- **SkyEqApo.dll**, an endpoint effect that Windows' audio engine runs on every output,
+  with SkyEQ's chain through the C ABI. An output's own endpoint effect runs first.
+- **install-apo.cmd / uninstall-apo.cmd**: register the APO on every output, or restore
+  each output's own effects.
+- **The window** sends each sound to the APO through `Global\SkyEQ.Params`; System-wide
+  off passes the sound through untouched.
+- **C ABI version 2** carries Bass and Lift.
+
+**Not verified yet.** Sound on a real Windows PC.
+
 ## SkyEQ 1.1 · R-15 Bass slider (2026-12-08, card R-15, D44)
 
 **Built.**

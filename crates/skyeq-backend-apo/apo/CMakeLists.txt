@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.21)
+project(SkyEqApo CXX)
+
+set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+set(SKYEQ_FFI "${CMAKE_CURRENT_SOURCE_DIR}/../../../target/apo/release/skyeq_ffi.lib" CACHE FILEPATH "skyeq_ffi.lib built with crt-static")
+
+add_library(SkyEqApo SHARED SkyEqApo.cpp SkyEqApo.def)
+target_compile_features(SkyEqApo PRIVATE cxx_std_17)
+target_compile_definitions(SkyEqApo PRIVATE UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_compile_options(SkyEqApo PRIVATE /W4 /WX /permissive- /EHsc)
+target_include_directories(SkyEqApo PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../include")
+target_link_libraries(SkyEqApo PRIVATE "${SKYEQ_FFI}" ole32 oleaut32 advapi32 uuid propsys kernel32 ntdll userenv ws2_32 dbghelp bcrypt synchronization)

@@ -64,7 +64,7 @@ fn noise(seed: u32, len: usize) -> Vec<f32> {
 
 #[test]
 fn the_version_is_one() {
-    assert_eq!(skyeq_abi_version(), 1);
+    assert_eq!(skyeq_abi_version(), 2);
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn create_refuses_every_bad_format_and_leaves_null() {
     let refused = [
         (
             SkyeqFormat {
-                abi_version: 2,
+                abi_version: SKYEQ_ABI_VERSION + 1,
                 ..FORMAT
             },
             SkyeqStatus::AbiMismatch,
@@ -346,4 +346,15 @@ fn latency_is_protects_look_ahead_and_interpolator() {
         SkyeqStatus::NullPointer
     );
     assert_eq!(unsafe { skyeq_destroy(made) }, SkyeqStatus::Ok);
+}
+
+#[test]
+fn params_of_gives_back_what_to_core_read() {
+    let mut p = club();
+    p.lift_db = 4.0;
+    p.bass_db = 6.0;
+    p.bass_corner_hz = 225.0;
+    let (draft, _) = p.to_core().unwrap();
+    let back = params_of(&draft, [p.floor_hz, p.max_boost_db, p.long_term_dbfs, p.long_term_seconds]);
+    assert_eq!(back, p);
 }

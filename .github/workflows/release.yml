@@ -94,8 +94,12 @@ jobs:
         run: |
           cargo build --release -p skyeq-qt
           llvm-readobj --coff-resources target/release/skyeq.exe | grep -q IDI_ICON1
+          RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p skyeq-ffi --lib --target-dir target/apo
+          cmake -S crates/skyeq-backend-apo/apo -B target/apo/cmake -A x64
+          cmake --build target/apo/cmake --config Release
           rm -rf dist && mkdir -p dist/SkyEQ
           cp target/release/skyeq.exe dist/SkyEQ/
+          cp target/apo/cmake/Release/SkyEqApo.dll crates/skyeq-backend-apo/apo/install-apo.cmd crates/skyeq-backend-apo/apo/uninstall-apo.cmd dist/SkyEQ/
           windeployqt.exe --release --no-translations --qmldir crates/skyeq-qt/qml dist/SkyEQ/skyeq.exe
           cp README.md dist/SkyEQ/
           (cd dist && 7z a -tzip ../SkyEQ-windows-x64.zip SkyEQ > /dev/null)

@@ -82,6 +82,8 @@ fn start(studio: &mut Studio<Solver>) -> Result<Running, String> {
         listen::open_effect(snap, rate).ok_or_else(|| "the chain could not set up".to_owned())?;
     let chain = Chain::new(feed, effect.latency());
     let system = platform::start(rate as u32, move |io| effect.process(io))?;
+    #[cfg(target_os = "windows")]
+    system.send(&snap);
     Ok(Running { system, chain })
 }
 
@@ -135,6 +137,8 @@ impl SystemState {
     pub(crate) fn send(&mut self, snap: &listen::Snap) {
         if let Some(r) = self.running.as_mut() {
             r.chain.send(snap);
+            #[cfg(target_os = "windows")]
+            r.system.send(snap);
         }
     }
 

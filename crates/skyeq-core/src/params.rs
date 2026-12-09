@@ -94,6 +94,8 @@ pub struct ParamSnapshot<const N: usize> {
     pub(crate) bypass: bool,
     /// How to change over.
     pub(crate) transition: Transition,
+    /// The draft it was sealed from, for hosts in another process (card R-16).
+    pub(crate) draft: Draft<N>,
 }
 
 /// Points per octave on which [`Seal::seal`] finds the curve's highest point
@@ -180,7 +182,29 @@ impl<const N: usize> ParamSnapshot<N> {
             lift: Decibels::ZERO,
             bypass: false,
             transition: Transition::Crossfade,
+            draft: Draft::FLAT,
         }
+    }
+}
+
+impl<const N: usize> ParamSnapshot<N> {
+    /// The draft this snapshot was sealed from.
+    #[must_use]
+    pub const fn draft(&self) -> &Draft<N> {
+        &self.draft
+    }
+
+    /// Protect's floor (Hz, 0 = off), maximum boost (dB), long-term level
+    /// (dBFS) and window (s).
+    #[must_use]
+    pub fn protect_numbers(&self) -> [f64; 4] {
+        let p = &self.protect;
+        [
+            p.floor.map_or(0.0, |f| f.0),
+            p.max_boost.0,
+            p.long_term.level.0,
+            p.long_term.window.0,
+        ]
     }
 }
 
@@ -236,6 +260,7 @@ impl<const N: usize> Seal<N> for ParamSnapshot<N> {
             lift,
             bypass: draft.bypass,
             transition: draft.transition,
+            draft: *draft,
         })
     }
 

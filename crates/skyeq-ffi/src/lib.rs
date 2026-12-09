@@ -41,6 +41,7 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use skyeq_core::bass_boost::BassShelf;
 use skyeq_core::block::{Block, Frames};
 use skyeq_core::filter::{BandSpec, FilterKind};
 use skyeq_core::layers::{LayerDraft, StereoImage, VirtualBass};
@@ -57,7 +58,7 @@ pub mod exports;
 
 /// The ABI version. Raised on any change to a struct or function once it is
 /// released; version 1 is not released yet.
-pub const SKYEQ_ABI_VERSION: u32 = 1;
+pub const SKYEQ_ABI_VERSION: u32 = 2;
 
 /// Bands in [`SkyeqParams`]: the largest chain SkyEQ runs.
 pub const SKYEQ_MAX_BANDS: usize = 31;
@@ -223,6 +224,77 @@ pub struct SkyeqParams {
     pub long_term_seconds: f64,
     /// The simulation layers, after the bands.
     pub layers: SkyeqLayers,
+    /// Lift, dB (0 … 12, card R-14).
+    pub lift_db: f64,
+    /// Bass, dB (0 … 10, card R-15); 0 = off.
+    pub bass_db: f64,
+    /// Bass's shelf corner, Hz (20 … 500); read only when Bass is on.
+    pub bass_corner_hz: f64,
+}
+
+/// The block the Windows APO shares with the window (card R-16), named
+/// [`SKYEQ_SHARED_NAME`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyeqShared {
+    /// Odd while the window writes, even once it is done.
+    pub sequence: u32,
+    /// Non-zero: process; zero: pass the sound through untouched.
+    pub enabled: u32,
+    /// The sound.
+    pub params: SkyeqParams,
+}
+
+/// The shared block's name.
+pub const SKYEQ_SHARED_NAME: &str = "Global\\SkyEQ.Params";
+
+/// The C parameters for `draft`, with Protect's `floor_hz` (0 = off),
+/// `max_boost_db`, `long_term_dbfs` and `long_term_seconds`.
+#[must_use]
+pub fn params_of<const N: usize>(draft: &Draft<N>, protect: [f64; 4]) -> SkyeqParams {
+    let mut p = SkyeqParams::FLAT;
+    for (slot, band) in p.bands.iter_mut().zip(&draft.bands) {
+        if let Some(b) = band {
+            let kind = match b.kind {
+                FilterKind::Bell => 1,
+                FilterKind::LowShelf => 2,
+                FilterKind::HighShelf => 3,
+                FilterKind::HighPass => 4,
+                FilterKind::LowPass => 5,
+                FilterKind::Notch => 6,
+            };
+            *slot = SkyeqBand {
+                kind,
+                freq_hz: b.freq.get(),
+                gain_db: b.gain.get(),
+                q: b.q.get(),
+            };
+        }
+    }
+    let (stereo, stereo_pct) = match draft.layers.stereo {
+        StereoImage::Unchanged => (0, 0.0),
+        StereoImage::Width(w) => (1, w.get()),
+        StereoImage::Crossfeed(c) => (2, c.get()),
+    };
+    p.layers = SkyeqLayers {
+        bass_corner_hz: draft.layers.bass.map_or(0.0, |b| b.corner.get()),
+        bass_amount_pct: draft.layers.bass.map_or(0.0, |b| b.amount.get()),
+        dynamics_pct: draft.layers.dynamics.get(),
+        stereo,
+        stereo_pct,
+    };
+    let [floor_hz, max_boost_db, long_term_dbfs, long_term_seconds] = protect;
+    p.preamp_db = draft.preamp.get();
+    p.bypass = u32::from(draft.bypass);
+    p.transition = u32::from(draft.transition == Transition::Crossfade);
+    p.floor_hz = floor_hz;
+    p.max_boost_db = max_boost_db;
+    p.long_term_dbfs = long_term_dbfs;
+    p.long_term_seconds = long_term_seconds;
+    p.lift_db = draft.lift.get();
+    p.bass_db = draft.bass_shelf.gain.get();
+    p.bass_corner_hz = draft.bass_shelf.corner.get();
+    p
 }
 
 impl SkyeqParams {
@@ -239,6 +311,9 @@ impl SkyeqParams {
         long_term_dbfs: -10.0,
         long_term_seconds: 60.0,
         layers: SkyeqLayers::OFF,
+        lift_db: 0.0,
+        bass_db: 0.0,
+        bass_corner_hz: 100.0,
     };
 }
 
@@ -311,8 +386,15 @@ impl ToCore for SkyeqParams {
             preamp: Decibels::try_new(self.preamp_db)?,
             bands,
             layers: self.layers.to_core()?,
-            bass_shelf: skyeq_core::bass_boost::BassShelf::OFF,
-            lift: Decibels::ZERO,
+            bass_shelf: if self.bass_db.abs() < f64::MIN_POSITIVE {
+                BassShelf::OFF
+            } else {
+                BassShelf {
+                    corner: Hertz::try_new(self.bass_corner_hz)?,
+                    gain: Decibels::try_new(self.bass_db)?,
+                }
+            },
+            lift: Decibels::try_new(self.lift_db)?,
             bypass: self.bypass != 0,
             transition,
         };

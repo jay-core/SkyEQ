@@ -117,6 +117,31 @@ jobs:
             -Iinclude crates/skyeq-ffi/tests/c/abi.c target/debug/skyeq_ffi.lib "${libs[@]}" -o abi.exe
           ./abi.exe
 
+      - name: The APO (card R-16)
+        if: ${{ !cancelled() }}
+        run: |
+          RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p skyeq-ffi --lib --target-dir target/apo
+          cmake -S crates/skyeq-backend-apo/apo -B target/apo/cmake -A x64
+          cmake --build target/apo/cmake --config Release
+
+      - name: The APO registers and unregisters (card R-16)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $dll = (Resolve-Path target/apo/cmake/Release/SkyEqApo.dll).Path
+          $id = '{9E60E31F-EDD7-4A10-859C-3B87590FA892}'
+          $com = "Registry::HKEY_CLASSES_ROOT\CLSID\$id\InprocServer32"
+          $apo = "Registry::HKEY_CLASSES_ROOT\AudioEngine\AudioProcessingObjects\$id"
+          $p = Start-Process regsvr32.exe -ArgumentList '/s', "`"$dll`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "regsvr32 failed: $($p.ExitCode)" }
+          if (-not (Test-Path $com) -or -not (Test-Path $apo)) { throw 'not registered' }
+          $made = [Activator]::CreateInstance([type]::GetTypeFromCLSID([guid]$id))
+          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($made)
+          $p = Start-Process regsvr32.exe -ArgumentList '/u', '/s', "`"$dll`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "regsvr32 /u failed: $($p.ExitCode)" }
+          if ((Test-Path $com) -or (Test-Path $apo)) { throw 'left behind' }
+          'SkyEQ APO: registers, creates and unregisters'
+
       - name: Qt cache
         if: ${{ !cancelled() }}
         uses: actions/cache@v6

@@ -457,7 +457,7 @@ mod tests {
     fn through_changes(input: &[f32]) -> (Vec<f32>, bool) {
         let rig = Rig::new(&graphic(1));
         let mut open = rig.open();
-        let steps = [
+        let steps = vec![
             (9_600, None),
             (
                 9_600,

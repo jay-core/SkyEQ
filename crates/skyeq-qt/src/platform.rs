@@ -5,7 +5,7 @@
 //! |---|---|---|---|
 //! | Linux | PipeWire (`skyeq-backend-pipewire`) | `~/.config/skyeq` | the autostart file |
 //! | macOS | a Core Audio process tap (`skyeq-backend-coreaudio`, card R-13) | `~/Library/Application Support/SkyEQ` | not built yet (P6b stage 4) |
-//! | Windows | not built yet (P7b) | `%APPDATA%\SkyEQ` | not built yet (P7b) |
+//! | Windows | SkyEQ's APO (`skyeq-backend-apo`, card R-16) | `%APPDATA%\SkyEQ` | not built yet |
 //!
 //! Where the audio is not built, every call says so and the window shows
 //! it; the handles it would return cannot be made, so nothing pretends to
@@ -27,11 +27,11 @@ pub(crate) use macos::{
     start_at_login,
 };
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(crate) use unbuilt::{
-    LISTEN_INTO_OUTPUT, Playback, SINK, System, graph_rate, play, record, start, start_at_login,
-};
+pub(crate) use unbuilt::{LISTEN_INTO_OUTPUT, Playback, SINK, play, record, start_at_login};
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+pub(crate) use unbuilt::{System, graph_rate, start};
 #[cfg(target_os = "windows")]
-pub(crate) use windows::settings_dir;
+pub(crate) use windows::{System, graph_rate, settings_dir, start};
 
 /// `$XDG_CONFIG_HOME`, when it is set to an absolute path.
 pub(crate) fn xdg_config_home() -> Option<PathBuf> {
@@ -216,6 +216,22 @@ mod windows {
 
     use super::{env_dir, under, xdg_config_home};
 
+    pub(crate) use skyeq_backend_apo::System;
+
+    /// The rate the window renders for; each APO seals the sound at its own.
+    pub(crate) const fn graph_rate() -> Option<u32> {
+        Some(48_000)
+    }
+
+    /// Opens SkyEQ's link to its APO; the sound is processed there, not here.
+    pub(crate) fn start<F>(_rate: u32, effect: F) -> Result<System, String>
+    where
+        F: FnMut(&mut [f32]) + Send + 'static,
+    {
+        drop(effect);
+        System::start()
+    }
+
     /// `%APPDATA%\SkyEQ`.
     pub(crate) fn settings_dir() -> PathBuf {
         xdg_config_home().map_or_else(
@@ -230,7 +246,9 @@ mod windows {
 mod unbuilt {
     use std::path::Path;
 
-    use super::{Report, Source, Target};
+    #[cfg(not(target_os = "windows"))]
+    use super::Report;
+    use super::{Source, Target};
 
     /// This system's name, as the window says it.
     #[cfg(target_os = "windows")]
@@ -270,9 +288,11 @@ mod unbuilt {
         }
     }
 
+    #[cfg(not(target_os = "windows"))]
     /// SkyEQ's output; it cannot start here yet.
     pub(crate) enum System {}
 
+    #[cfg(not(target_os = "windows"))]
     impl System {
         /// System-wide on or off.
         pub(crate) fn set_default(&self, _on: bool) {
@@ -333,11 +353,13 @@ mod unbuilt {
         Err(unbuilt())
     }
 
+    #[cfg(not(target_os = "windows"))]
     /// No rate to follow here yet.
     pub(crate) const fn graph_rate() -> Option<u32> {
         None
     }
 
+    #[cfg(not(target_os = "windows"))]
     /// SkyEQ's output is not built here yet.
     pub(crate) fn start<F>(_rate: u32, effect: F) -> Result<System, String>
     where
