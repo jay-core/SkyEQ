@@ -149,11 +149,16 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Draft the release
+      - name: Draft the release, or update the one already out
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="packaging/release-notes/${GITHUB_REF_NAME}.md"
           test -f "$notes"
-          gh release create "$GITHUB_REF_NAME" dist/* --draft \
-            --title "SkyEQ ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --draft \
+              --title "SkyEQ ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          fi
