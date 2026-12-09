@@ -355,6 +355,14 @@ fn params_of_gives_back_what_to_core_read() {
     p.bass_db = 6.0;
     p.bass_corner_hz = 225.0;
     let (draft, _) = p.to_core().unwrap();
-    let back = params_of(&draft, [p.floor_hz, p.max_boost_db, p.long_term_dbfs, p.long_term_seconds]);
+    let back = params_of(
+        &draft,
+        [
+            p.floor_hz,
+            p.max_boost_db,
+            p.long_term_dbfs,
+            p.long_term_seconds,
+        ],
+    );
     assert_eq!(back, p);
 }

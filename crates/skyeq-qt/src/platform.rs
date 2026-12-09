@@ -27,11 +27,13 @@ pub(crate) use macos::{
     start_at_login,
 };
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(crate) use unbuilt::{LISTEN_INTO_OUTPUT, Playback, SINK, play, record, start_at_login};
+pub(crate) use unbuilt::{
+    LISTEN_INTO_OUTPUT, Playback, SINK, graph_rate, play, record, start_at_login,
+};
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-pub(crate) use unbuilt::{System, graph_rate, start};
+pub(crate) use unbuilt::{System, start};
 #[cfg(target_os = "windows")]
-pub(crate) use windows::{System, graph_rate, settings_dir, start};
+pub(crate) use windows::{System, settings_dir, start};
 
 /// `$XDG_CONFIG_HOME`, when it is set to an absolute path.
 pub(crate) fn xdg_config_home() -> Option<PathBuf> {
@@ -218,11 +220,6 @@ mod windows {
 
     pub(crate) use skyeq_backend_apo::System;
 
-    /// The rate the window renders for; each APO seals the sound at its own.
-    pub(crate) const fn graph_rate() -> Option<u32> {
-        Some(48_000)
-    }
-
     /// Opens SkyEQ's link to its APO; the sound is processed there, not here.
     pub(crate) fn start<F>(_rate: u32, effect: F) -> Result<System, String>
     where
@@ -353,8 +350,7 @@ mod unbuilt {
         Err(unbuilt())
     }
 
-    #[cfg(not(target_os = "windows"))]
-    /// No rate to follow here yet.
+    /// No rate to follow here; on Windows each APO seals the sound at its own.
     pub(crate) const fn graph_rate() -> Option<u32> {
         None
     }
