@@ -243,6 +243,10 @@ pub struct SkyeqShared {
     pub enabled: u32,
     /// The sound.
     pub params: SkyeqParams,
+    /// The APO adds one for every buffer of sound it passes.
+    pub heard: u32,
+    /// The channels of the output the APO last started on.
+    pub channels: u32,
 }
 
 /// The shared block's name.

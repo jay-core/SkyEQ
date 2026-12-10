@@ -94,6 +94,8 @@ typedef struct skyeq_shared {
     volatile uint32_t sequence; /* odd while the window writes */
     uint32_t     enabled;       /* 0: pass the sound through */
     skyeq_params params;
+    volatile uint32_t heard;
+    uint32_t     channels;
 } skyeq_shared;
 
 typedef struct skyeq_instance skyeq_instance; /* opaque */

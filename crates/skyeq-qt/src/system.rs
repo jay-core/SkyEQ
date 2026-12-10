@@ -203,11 +203,11 @@ impl SystemState {
     /// The meter line of SkyEQ's output, with the dropouts it caused.
     fn meter(&mut self) -> Option<String> {
         let r = self.running.as_mut()?;
-        Some(format!(
-            "dropouts {} · {}",
-            r.system.gaps(),
-            r.chain.meter()
-        ))
+        #[cfg(target_os = "windows")]
+        let line = r.system.meter();
+        #[cfg(not(target_os = "windows"))]
+        let line = format!("dropouts {} · {}", r.system.gaps(), r.chain.meter());
+        Some(line)
     }
 
     /// The analyzer of SkyEQ's output, and whether anything was heard.

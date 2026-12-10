@@ -32,6 +32,8 @@ const wchar_t kChild[] = L"{8173394b-2a84-4b2e-a99c-1ec400fea630},1";
 const wchar_t kMark[] = L"{8173394b-2a84-4b2e-a99c-1ec400fea630},2";
 const wchar_t kBeforeComposite[] = L"{8173394b-2a84-4b2e-a99c-1ec400fea630},3";
 const wchar_t kBeforeSysFx[] = L"{8173394b-2a84-4b2e-a99c-1ec400fea630},4";
+const wchar_t kEfxModes[] = L"{d3993a3f-99c2-4402-b5ec-a92a0367664b},7";
+const wchar_t kDefaultMode[] = L"{c18e2f7e-933d-4965-b7d1-1eef228d2af3}";
 const wchar_t kRender[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Render";
 const wchar_t kAudio[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Audio";
 const wchar_t kBackup[] = L"SOFTWARE\\SkyEQ\\Apo";
@@ -245,8 +247,9 @@ public:
                 }
             }
         }
-        if (eq) {
-            listen();
+        listen();
+        if (shared) {
+            shared->channels = channels;
         }
         locked = true;
         return S_OK;
@@ -289,6 +292,9 @@ public:
             }
             out->u32ValidFrameCount = frames;
             out->u32BufferFlags = in->u32BufferFlags;
+        }
+        if (shared && out->u32BufferFlags == BUFFER_VALID) {
+            InterlockedIncrement(reinterpret_cast<volatile LONG*>(&shared->heard));
         }
         if (!eq || !active.load(std::memory_order_acquire) || out->u32BufferFlags == BUFFER_INVALID) {
             return;
@@ -379,10 +385,11 @@ private:
             LocalFree(sd);
         }
         if (mapping) {
-            shared = static_cast<const skyeq_shared*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(skyeq_shared)));
+            shared = static_cast<skyeq_shared*>(
+                MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(skyeq_shared)));
         }
         stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (shared && stop) {
+        if (shared && stop && eq) {
             control = std::thread([this] { follow(); });
         }
     }
@@ -444,7 +451,7 @@ private:
     bool locked = false;
     std::atomic<bool> active{false};
     HANDLE mapping = nullptr;
-    const skyeq_shared* shared = nullptr;
+    skyeq_shared* shared = nullptr;
     HANDLE stop = nullptr;
     std::thread control;
 };
@@ -592,9 +599,22 @@ bool isOurs(const Value& v)
     return SUCCEEDED(CLSIDFromString(stringOf(v).c_str(), &id)) && id == kClsid;
 }
 
+bool declareModes(HKEY fx)
+{
+    if (read(fx, kEfxModes)) {
+        return false;
+    }
+    std::wstring modes = kDefaultMode;
+    modes.push_back(L'\0');
+    return write(fx, kEfxModes, text(modes, REG_MULTI_SZ));
+}
+
 void attach(HKEY fx)
 {
-    if (read(fx, kMark)) {
+    if (auto before = read(fx, kMark)) {
+        if (declareModes(fx)) {
+            write(fx, kMark, number(numberOf(*before) | 4));
+        }
         return;
     }
     DWORD mark = 1;
@@ -619,6 +639,9 @@ void attach(HKEY fx)
     if (!read(fx, kAssociation)) {
         write(fx, kAssociation, text(L"{00000000-0000-0000-0000-000000000000}"));
         mark |= 2;
+    }
+    if (declareModes(fx)) {
+        mark |= 4;
     }
     if (auto sysfx = read(fx, kSysFx)) {
         write(fx, kBeforeSysFx, *sysfx);
@@ -650,6 +673,9 @@ void detach(HKEY fx)
         RegDeleteValueW(fx, kBeforeSysFx);
     } else {
         RegDeleteValueW(fx, kSysFx);
+    }
+    if (numberOf(*mark) & 4) {
+        RegDeleteValueW(fx, kEfxModes);
     }
     RegDeleteValueW(fx, kMark);
 }

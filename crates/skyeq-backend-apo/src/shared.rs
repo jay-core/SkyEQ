@@ -24,6 +24,8 @@ pub const APO_CLSID: &str = "{9E60E31F-EDD7-4A10-859C-3B87590FA892}";
 
 const NOT_INSTALLED: &str = "SkyEQ's audio effect is not installed: run install-apo.cmd in SkyEQ's folder, then start SkyEQ again";
 
+const NOT_STARTED: &str = "Windows has not started SkyEQ's audio effect: play a sound; if this stays, run install-apo.cmd again and restart Windows";
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
@@ -78,6 +80,14 @@ impl View {
             .store(u32::from(on), Ordering::Relaxed);
         sequence.store(odd.wrapping_add(1), Ordering::Release);
     }
+
+    fn status(&self) -> (u32, u32) {
+        let heard = self
+            .word(unsafe { addr_of_mut!((*self.block).heard) })
+            .load(Ordering::Relaxed);
+        let channels = unsafe { addr_of_mut!((*self.block).channels).read_volatile() };
+        (heard, channels)
+    }
 }
 
 impl Drop for View {
@@ -98,6 +108,7 @@ pub struct System {
     view: RefCell<Option<View>>,
     params: Cell<SkyeqParams>,
     on: Cell<bool>,
+    heard: Cell<Option<u32>>,
 }
 
 /// The view is plain shared memory, written only through atomics and
@@ -117,6 +128,7 @@ impl System {
             view: RefCell::new(None),
             params: Cell::new(SkyeqParams::FLAT),
             on: Cell::new(false),
+            heard: Cell::new(None),
         };
         system.push();
         Ok(system)
@@ -162,6 +174,35 @@ impl System {
             self.push();
         }
         0
+    }
+
+    /// What Windows does with SkyEQ's effect, in words; empty while no
+    /// sound passes through it.
+    #[must_use]
+    pub fn meter(&self) -> String {
+        if self.view.borrow().is_none() {
+            self.push();
+        }
+        let Some((heard, channels)) = self.view.borrow().as_ref().map(View::status) else {
+            return NOT_STARTED.to_owned();
+        };
+        if self
+            .heard
+            .replace(Some(heard))
+            .is_none_or(|before| before == heard)
+        {
+            return String::new();
+        }
+        if channels != 2 {
+            return format!(
+                "This output has {channels} channels: SkyEQ processes stereo outputs only"
+            );
+        }
+        if self.on.get() {
+            "SkyEQ is processing Windows' sound".to_owned()
+        } else {
+            "Sound is playing; System-wide is off".to_owned()
+        }
     }
 
     /// Gives the sound back untouched.
