@@ -1,8 +1,9 @@
 #include <windows.h>
 #include <audioclient.h>
-#include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
 #include <mmreg.h>
+#include <propidl.h>
+#include <propsys.h>
 
 #include <atomic>
 #include <cmath>
@@ -16,6 +17,7 @@
 
 namespace {
 
+const PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 const double kTone = 1000.0;
 const double kTurn = 6.283185307179586;
 
@@ -40,7 +42,7 @@ IMMDevice* cable(IMMDeviceEnumerator* all, EDataFlow flow)
         PropVariantInit(&name);
         must(list->Item(i, &device), "output");
         must(device->OpenPropertyStore(STGM_READ, &store), "output properties");
-        store->GetValue(PKEY_Device_FriendlyName, &name);
+        store->GetValue(kFriendlyName, &name);
         std::wstring text = name.vt == VT_LPWSTR ? name.pwszVal : L"";
         std::printf("%s: %ls\n", flow == eRender ? "output" : "input", text.c_str());
         PropVariantClear(&name);
