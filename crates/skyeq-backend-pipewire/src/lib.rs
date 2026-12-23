@@ -54,6 +54,15 @@ pub enum StreamError {
     PipeWire(String),
 }
 
+impl core::fmt::Display for StreamError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Thread => f.write_str("SkyEQ's sound thread could not start"),
+            Self::PipeWire(why) => write!(f, "PipeWire: {why}"),
+        }
+    }
+}
+
 impl From<pw::Error> for StreamError {
     fn from(e: pw::Error) -> Self {
         Self::PipeWire(e.to_string())

@@ -99,6 +99,25 @@ pub enum WavError {
     },
 }
 
+impl core::fmt::Display for WavError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NotWav => f.write_str("it is not a WAV file"),
+            Self::Incomplete => f.write_str("the file is incomplete"),
+            Self::Encoding { format, bits } => write!(
+                f,
+                "its samples are {bits}-bit, format {format}; SkyEQ plays 16, 24 and 32-bit PCM and 32 and 64-bit float"
+            ),
+            Self::Channels(n) => write!(f, "it has {n} channels; SkyEQ plays mono and stereo"),
+            Self::Rate(hz) => write!(f, "SkyEQ does not play at {hz} Hz"),
+            Self::TooLong { seconds } => write!(
+                f,
+                "it is {seconds} s long; SkyEQ plays up to {MAX_SECONDS} s"
+            ),
+        }
+    }
+}
+
 /// How samples are stored in a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Encoding {

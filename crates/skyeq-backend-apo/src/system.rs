@@ -54,11 +54,12 @@ impl Door {
             self.given = None;
         }
         let now = (self.params, self.on);
-        if let Some(view) = &self.view
-            && self.given != Some(now)
-        {
-            view.write(&self.params, self.on);
-            self.given = Some(now);
+        if let Some(view) = &self.view {
+            view.beat();
+            if self.given != Some(now) {
+                view.write(&self.params, self.on);
+                self.given = Some(now);
+            }
         }
     }
 }

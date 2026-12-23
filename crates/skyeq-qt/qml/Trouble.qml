@@ -3,7 +3,7 @@ import SkyEQ.App
 
 Rectangle {
     id: root
-    property string what: Store.trouble
+    property string what
     visible: what.length > 0
     height: visible ? words.implicitHeight + 28 : 0
     color: Theme.alpha(Theme.accent, 0.14)

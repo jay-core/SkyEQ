@@ -248,7 +248,7 @@ impl qobject::EqPanel {
         let plan = match Plan::for_device(&device, RATE) {
             Ok(plan) => plan,
             Err(e) => {
-                self.as_mut().rust_mut().measure.message = format!("Cannot measure: {e:?}");
+                self.as_mut().rust_mut().measure.message = format!("Cannot measure: {e}");
                 self.publish_measure();
                 return;
             }
@@ -357,7 +357,7 @@ impl qobject::EqPanel {
                     correction: fix,
                 });
             }
-            Err(e) => panel.measure.message = format!("No correction: {e:?}"),
+            Err(e) => panel.measure.message = format!("No correction: {e}"),
         }
     }
 

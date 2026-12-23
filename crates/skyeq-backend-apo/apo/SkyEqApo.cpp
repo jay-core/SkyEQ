@@ -7,8 +7,10 @@
 #include <mmreg.h>
 #include <audioenginebaseapo.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <thread>
 
@@ -21,6 +23,10 @@ const GUID kFloat = {0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 
 const PROPERTYKEY kChildKey = {{0x8173394b, 0x2a84, 0x4b2e, {0xa9, 0x9c, 0x1e, 0xc4, 0x00, 0xfe, 0xa6, 0x30}}, 1};
 
 const wchar_t kAccess[] = L"D:(A;;GA;;;SY)(A;;GA;;;LS)(A;;GA;;;WR)(A;;GA;;;BA)(A;;GRGW;;;IU)(A;;GRGW;;;AU)";
+
+const UINT32 kMaxHosted = 16;
+const uint32_t kPatience = 150;
+const float kFadeSeconds = 0.02f;
 
 std::atomic<long> gObjects{0};
 std::atomic<long> gLocks{0};
@@ -51,6 +57,53 @@ HRESULT agree(IAudioMediaType* opposite, IAudioMediaType* requested, IAudioMedia
     *supported = requested;
     return S_OK;
 }
+
+struct Hosted {
+    IAudioProcessingObject* apo = nullptr;
+    IAudioProcessingObjectRT* rt = nullptr;
+    IAudioProcessingObjectConfiguration* config = nullptr;
+
+    bool open(LPCWSTR name)
+    {
+        CLSID id{};
+        if (!name || FAILED(CLSIDFromString(name, &id)) || id == kClsid
+            || FAILED(CoCreateInstance(id, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IAudioProcessingObject),
+                                       reinterpret_cast<void**>(&apo)))) {
+            return false;
+        }
+        apo->QueryInterface(__uuidof(IAudioProcessingObjectRT), reinterpret_cast<void**>(&rt));
+        apo->QueryInterface(__uuidof(IAudioProcessingObjectConfiguration), reinterpret_cast<void**>(&config));
+        if (!rt || !config) {
+            close();
+            return false;
+        }
+        return true;
+    }
+
+    void close()
+    {
+        for (IUnknown* held : {static_cast<IUnknown*>(config), static_cast<IUnknown*>(rt), static_cast<IUnknown*>(apo)}) {
+            if (held) {
+                held->Release();
+            }
+        }
+        *this = Hosted{};
+    }
+
+    bool takes(IAudioMediaType* format)
+    {
+        IAudioMediaType* in = nullptr;
+        IAudioMediaType* out = nullptr;
+        bool yes = apo->IsInputFormatSupported(nullptr, format, &in) == S_OK
+            && apo->IsOutputFormatSupported(nullptr, format, &out) == S_OK;
+        for (IAudioMediaType* held : {in, out}) {
+            if (held) {
+                held->Release();
+            }
+        }
+        return yes;
+    }
+};
 
 class SkyEqApo final : public IAudioProcessingObject,
                        public IAudioProcessingObjectRT,
@@ -92,8 +145,8 @@ public:
 
     STDMETHODIMP Reset() override
     {
-        if (child) {
-            child->Reset();
+        for (UINT32 i = 0; i < count; ++i) {
+            hosted[i].apo->Reset();
         }
         return S_OK;
     }
@@ -104,8 +157,11 @@ public:
             return E_POINTER;
         }
         HNSTIME theirs = 0;
-        if (child) {
-            child->GetLatency(&theirs);
+        for (UINT32 i = 0; i < count; ++i) {
+            HNSTIME one = 0;
+            if (SUCCEEDED(hosted[i].apo->GetLatency(&one))) {
+                theirs += one;
+            }
         }
         uint32_t frames = 0;
         HNSTIME mine = 0;
@@ -148,11 +204,15 @@ public:
         if (!data || size < sizeof(APOInitBaseStruct)) {
             return E_INVALIDARG;
         }
-        if (size >= sizeof(APOInitSystemEffects) && !child) {
+        if (size >= sizeof(APOInitSystemEffects) && count == 0) {
             adopt(reinterpret_cast<APOInitSystemEffects*>(data)->pAPOSystemEffectsProperties);
         }
-        if (child && FAILED(child->Initialize(size, data))) {
-            drop();
+        for (UINT32 i = 0; i < count;) {
+            if (SUCCEEDED(hosted[i].apo->Initialize(size, data))) {
+                ++i;
+            } else {
+                drop(i);
+            }
         }
         return S_OK;
     }
@@ -163,8 +223,8 @@ public:
         if (supported) {
             *supported = nullptr;
         }
-        if (child) {
-            return child->IsInputFormatSupported(opposite, requested, supported);
+        if (count == 1) {
+            return hosted[0].apo->IsInputFormatSupported(opposite, requested, supported);
         }
         return agree(opposite, requested, supported);
     }
@@ -175,21 +235,21 @@ public:
         if (supported) {
             *supported = nullptr;
         }
-        if (child) {
-            return child->IsOutputFormatSupported(opposite, requested, supported);
+        if (count == 1) {
+            return hosted[0].apo->IsOutputFormatSupported(opposite, requested, supported);
         }
         return agree(opposite, requested, supported);
     }
 
-    STDMETHODIMP GetInputChannelCount(UINT32* count) override
+    STDMETHODIMP GetInputChannelCount(UINT32* found) override
     {
-        if (!count) {
+        if (!found) {
             return E_POINTER;
         }
-        if (child) {
-            return child->GetInputChannelCount(count);
+        if (count == 1) {
+            return hosted[0].apo->GetInputChannelCount(found);
         }
-        *count = channels;
+        *found = channels;
         return S_OK;
     }
 
@@ -202,11 +262,9 @@ public:
         if (inCount != 1 || outCount != 1 || !ins || !outs || !ins[0] || !outs[0]) {
             return APOERR_NUM_CONNECTIONS_INVALID;
         }
-        if (childConfig) {
-            HRESULT hr = childConfig->LockForProcess(inCount, ins, outCount, outs);
-            if (FAILED(hr)) {
-                return hr;
-            }
+        HRESULT hr = lockHosted(ins[0], outs[0]);
+        if (FAILED(hr)) {
+            return hr;
         }
         UNCOMPRESSEDAUDIOFORMAT f{};
         channels = 0;
@@ -221,6 +279,13 @@ public:
                 chunk = ins[0]->u32MaxFrameCount < SKYEQ_MAX_FRAMES ? ins[0]->u32MaxFrameCount : SKYEQ_MAX_FRAMES;
                 skyeq_format format = {SKYEQ_ABI_VERSION, rate, 2, chunk};
                 skyeq_status made = chunk == 0 ? SKYEQ_BAD_FORMAT : skyeq_create(&format, &eq);
+                dry.reset(new (std::nothrow) float[static_cast<size_t>(chunk) * 2]);
+                mix = 0.0f;
+                step = 1.0f / (kFadeSeconds * static_cast<float>(rate));
+                if (made == SKYEQ_OK && !dry) {
+                    skyeq_destroy(eq);
+                    made = SKYEQ_NULL_POINTER;
+                }
                 if (made == SKYEQ_OK) {
                     state = SKYEQ_EFFECT_READY;
                 } else {
@@ -234,6 +299,7 @@ public:
             shared->channels = channels;
             shared->rate = rate;
             shared->state = state;
+            shared->hosted = count;
         }
         locked = true;
         return S_OK;
@@ -249,9 +315,11 @@ public:
             skyeq_destroy(eq);
             eq = nullptr;
         }
-        if (childConfig) {
-            childConfig->UnlockForProcess();
+        for (UINT32 i = 0; i < count; ++i) {
+            hosted[i].config->UnlockForProcess();
         }
+        _aligned_free(between);
+        between = nullptr;
         locked = false;
         return S_OK;
     }
@@ -265,8 +333,11 @@ public:
         APO_CONNECTION_PROPERTY* in = ins[0];
         APO_CONNECTION_PROPERTY* out = outs[0];
         UINT32 frames = in->u32ValidFrameCount;
-        if (childRt) {
-            childRt->APOProcess(inCount, ins, outCount, outs);
+        if (count > 0) {
+            hosted[0].rt->APOProcess(inCount, ins, outCount, outs);
+            for (UINT32 i = 1; i < count; ++i) {
+                pass(hosted[i], out);
+            }
             frames = out->u32ValidFrameCount;
         } else {
             auto* src = reinterpret_cast<BYTE*>(in->pBuffer);
@@ -280,7 +351,8 @@ public:
         if (shared && out->u32BufferFlags == BUFFER_VALID) {
             InterlockedIncrement(reinterpret_cast<volatile LONG*>(&shared->heard));
         }
-        if (!eq || !active.load(std::memory_order_acquire) || out->u32BufferFlags == BUFFER_INVALID) {
+        bool on = active.load(std::memory_order_acquire);
+        if (!eq || out->u32BufferFlags == BUFFER_INVALID || (!on && mix <= 0.0f)) {
             return;
         }
         auto* samples = reinterpret_cast<float*>(out->pBuffer);
@@ -290,7 +362,7 @@ public:
         }
         for (UINT32 at = 0; at < frames; at += chunk) {
             UINT32 n = frames - at < chunk ? frames - at : chunk;
-            skyeq_process(eq, samples + static_cast<size_t>(at) * 2, n);
+            blend(samples + static_cast<size_t>(at) * 2, n, on);
         }
     }
 
@@ -298,17 +370,78 @@ public:
 
     STDMETHODIMP_(UINT32) CalcOutputFrames(UINT32 frames) override { return frames; }
 
-    STDMETHODIMP GetEffectsList(LPGUID* ids, UINT* count, HANDLE) override
+    STDMETHODIMP GetEffectsList(LPGUID* ids, UINT* found, HANDLE) override
     {
-        if (!ids || !count) {
+        if (!ids || !found) {
             return E_POINTER;
         }
         *ids = nullptr;
-        *count = 0;
+        *found = 0;
         return S_OK;
     }
 
 private:
+    HRESULT lockHosted(APO_CONNECTION_DESCRIPTOR* in, APO_CONNECTION_DESCRIPTOR* out)
+    {
+        bool same = in->pFormat && out->pFormat && sameFormat(in->pFormat, out->pFormat);
+        if (count > 1) {
+            UNCOMPRESSEDAUDIOFORMAT f{};
+            if (!same || FAILED(in->pFormat->GetUncompressedAudioFormat(&f))) {
+                return APOERR_FORMAT_NOT_SUPPORTED;
+            }
+            size_t frame = static_cast<size_t>(f.dwSamplesPerFrame) * f.dwBytesPerSampleContainer;
+            between = _aligned_malloc(std::max<size_t>(in->u32MaxFrameCount * frame, 16), 16);
+            if (!between) {
+                return E_OUTOFMEMORY;
+            }
+        }
+        APO_CONNECTION_DESCRIPTOR middle = {APO_CONNECTION_BUFFER_TYPE_EXTERNAL, reinterpret_cast<UINT_PTR>(between),
+                                            in->u32MaxFrameCount, in->pFormat, APO_CONNECTION_DESCRIPTOR_SIGNATURE};
+        for (UINT32 i = 0; i < count;) {
+            APO_CONNECTION_DESCRIPTOR* from = i == 0 ? in : &middle;
+            HRESULT hr = between && !hosted[i].takes(in->pFormat)
+                ? APOERR_FORMAT_NOT_SUPPORTED
+                : hosted[i].config->LockForProcess(1, &from, 1, &out);
+            if (SUCCEEDED(hr)) {
+                ++i;
+            } else if (same) {
+                drop(i);
+            } else {
+                return hr;
+            }
+        }
+        return S_OK;
+    }
+
+    void pass(Hosted& next, APO_CONNECTION_PROPERTY* out)
+    {
+        size_t bytes = static_cast<size_t>(out->u32ValidFrameCount) * frameBytes;
+        if (out->u32BufferFlags == BUFFER_VALID) {
+            std::memcpy(between, reinterpret_cast<void*>(out->pBuffer), bytes);
+        } else {
+            std::memset(between, 0, bytes);
+        }
+        APO_CONNECTION_PROPERTY from = {reinterpret_cast<UINT_PTR>(between), out->u32ValidFrameCount,
+                                        out->u32BufferFlags, APO_CONNECTION_PROPERTY_SIGNATURE};
+        APO_CONNECTION_PROPERTY* in = &from;
+        next.rt->APOProcess(1, &in, 1, &out);
+    }
+
+    void blend(float* x, UINT32 frames, bool on)
+    {
+        bool whole = on && mix >= 1.0f;
+        if (!whole) {
+            std::memcpy(dry.get(), x, static_cast<size_t>(frames) * 2 * sizeof(float));
+        }
+        skyeq_process(eq, x, frames);
+        for (UINT32 i = 0; !whole && i < frames; ++i) {
+            mix = std::clamp(mix + (on ? step : -step), 0.0f, 1.0f);
+            for (UINT32 at = 2 * i; at < 2 * i + 2; ++at) {
+                x[at] = dry[at] + mix * (x[at] - dry[at]);
+            }
+        }
+    }
+
     HRESULT find(REFIID riid, void** ppv)
     {
         if (!ppv) {
@@ -341,46 +474,41 @@ private:
         if (locked) {
             UnlockForProcess();
         }
-        drop();
+        while (count > 0) {
+            drop(count - 1);
+        }
         --gObjects;
     }
 
     void adopt(IPropertyStore* store)
     {
-        if (!store) {
-            return;
-        }
         PROPVARIANT v;
         PropVariantInit(&v);
-        CLSID id{};
-        if (SUCCEEDED(store->GetValue(kChildKey, &v)) && v.vt == VT_LPWSTR && v.pwszVal
-            && SUCCEEDED(CLSIDFromString(v.pwszVal, &id)) && id != kClsid
-            && SUCCEEDED(CoCreateInstance(id, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IAudioProcessingObject),
-                                          reinterpret_cast<void**>(&child)))) {
-            child->QueryInterface(__uuidof(IAudioProcessingObjectRT), reinterpret_cast<void**>(&childRt));
-            child->QueryInterface(__uuidof(IAudioProcessingObjectConfiguration),
-                                  reinterpret_cast<void**>(&childConfig));
-            if (!childRt || !childConfig) {
-                drop();
+        if (!store || FAILED(store->GetValue(kChildKey, &v))) {
+            return;
+        }
+        if (v.vt == VT_LPWSTR) {
+            host(v.pwszVal);
+        } else if (v.vt == (VT_VECTOR | VT_LPWSTR)) {
+            for (ULONG i = 0; i < v.calpwstr.cElems; ++i) {
+                host(v.calpwstr.pElems[i]);
             }
         }
         PropVariantClear(&v);
     }
 
-    void drop()
+    void host(LPCWSTR name)
     {
-        if (childConfig) {
-            childConfig->Release();
-            childConfig = nullptr;
+        if (count < kMaxHosted && hosted[count].open(name)) {
+            ++count;
         }
-        if (childRt) {
-            childRt->Release();
-            childRt = nullptr;
-        }
-        if (child) {
-            child->Release();
-            child = nullptr;
-        }
+    }
+
+    void drop(UINT32 at)
+    {
+        hosted[at].close();
+        std::move(hosted + at + 1, hosted + count, hosted + at);
+        hosted[--count] = Hosted{};
     }
 
     void listen()
@@ -429,39 +557,45 @@ private:
     void follow()
     {
         uint32_t seen = 1;
-        bool on = false;
+        uint32_t beat = shared->beat;
+        uint32_t still = 0;
+        bool wanted = false;
         do {
+            uint32_t now = shared->beat;
+            still = now == beat ? std::min(still + 1, kPatience) : 0;
+            beat = now;
             uint32_t first = shared->sequence;
             MemoryBarrier();
-            bool enabled = shared->enabled != 0;
-            if ((first & 1) || (first == seen && enabled == on)) {
-                continue;
+            if (!(first & 1) && first != seen) {
+                skyeq_params p;
+                std::memcpy(&p, &shared->params, sizeof(p));
+                bool enabled = shared->enabled != 0;
+                MemoryBarrier();
+                if (shared->sequence == first) {
+                    seen = first;
+                    bool taken = p.abi_version == SKYEQ_ABI_VERSION && skyeq_set_params(eq, &p) == SKYEQ_OK;
+                    wanted = enabled && taken;
+                    if (enabled) {
+                        shared->state = taken ? SKYEQ_EFFECT_READY : SKYEQ_EFFECT_REFUSED;
+                    }
+                }
             }
-            skyeq_params p;
-            std::memcpy(&p, &shared->params, sizeof(p));
-            MemoryBarrier();
-            if (shared->sequence != first) {
-                continue;
-            }
-            seen = first;
-            on = enabled;
-            bool taken = p.abi_version == SKYEQ_ABI_VERSION && skyeq_set_params(eq, &p) == SKYEQ_OK;
-            if (enabled) {
-                shared->state = taken ? SKYEQ_EFFECT_READY : SKYEQ_EFFECT_REFUSED;
-            }
-            active.store(enabled && taken, std::memory_order_release);
+            active.store(wanted && still < kPatience, std::memory_order_release);
         } while (WaitForSingleObject(stop, 20) == WAIT_TIMEOUT);
     }
 
     IUnknown* outer;
-    IAudioProcessingObject* child = nullptr;
-    IAudioProcessingObjectRT* childRt = nullptr;
-    IAudioProcessingObjectConfiguration* childConfig = nullptr;
+    Hosted hosted[kMaxHosted];
+    UINT32 count = 0;
+    void* between = nullptr;
     skyeq_instance* eq = nullptr;
     UINT32 channels = 0;
     UINT32 rate = 0;
     UINT32 frameBytes = 0;
     UINT32 chunk = 0;
+    std::unique_ptr<float[]> dry;
+    float mix = 0.0f;
+    float step = 0.0f;
     bool locked = false;
     std::atomic<bool> active{false};
     HANDLE mapping = nullptr;

@@ -4,9 +4,10 @@
 //!
 //! Windows keeps each output's effects in the values of its `FxProperties`
 //! key. SkyEQ takes the **mode effect**, which hears every app mixed
-//! together. It keeps what was there: a driver's own mode effect runs first,
-//! inside SkyEQ's, and every value SkyEQ changes is stored beside it, so
-//! [`detached`] gives back exactly what [`attached`] found.
+//! together. It keeps what was there: a driver's own mode effects run first,
+//! inside SkyEQ's and in their order, because Windows Server 2025 does not
+//! load SkyEQ beside others in a list. Every value SkyEQ changes is stored
+//! beside it, so [`detached`] gives back exactly what [`attached`] found.
 
 use std::collections::BTreeMap;
 
@@ -33,12 +34,13 @@ const LIST_1_1: &str = "{8173394b-2a84-4b2e-a99c-1ec400fea630},3";
 const DISABLED_1_1: &str = "{8173394b-2a84-4b2e-a99c-1ec400fea630},4";
 
 /// Each value SkyEQ may change, and where it keeps what was there.
-const KEPT: [(&str, &str); 5] = [
+const KEPT: [(&str, &str); 6] = [
     (ASSOCIATION, "{8173394b-2a84-4b2e-a99c-1ec400fea630},10"),
     (GLOBAL, "{8173394b-2a84-4b2e-a99c-1ec400fea630},11"),
     (MODE, "{8173394b-2a84-4b2e-a99c-1ec400fea630},12"),
     (MODE_MODES, "{8173394b-2a84-4b2e-a99c-1ec400fea630},13"),
     (DISABLED, "{8173394b-2a84-4b2e-a99c-1ec400fea630},14"),
+    (MODE_LIST, "{8173394b-2a84-4b2e-a99c-1ec400fea630},15"),
 ];
 
 const EVERY_KIND: &str = "{00000000-0000-0000-0000-000000000000}";
@@ -98,6 +100,15 @@ fn change(v: &mut Values, name: &str, to: Value) {
     }
 }
 
+/// SkyEQ's effect alone holds this place.
+fn holds_ours(v: &Values, name: &str) -> bool {
+    match v.get(name) {
+        Some(Value::Text(id)) => is_ours(id),
+        Some(Value::List(ids)) => matches!(ids.as_slice(), [id] if is_ours(id)),
+        _ => false,
+    }
+}
+
 fn leave_list(v: &mut Values, name: &str) {
     if let Some(Value::List(list)) = v.get_mut(name) {
         list.retain(|id| !is_ours(id));
@@ -143,8 +154,8 @@ pub fn detached(now: &Values) -> Values {
         let Some(before) = v.remove(kept) else {
             continue;
         };
-        let effect = name == GLOBAL || name == MODE;
-        if effect && !text(&v, name).is_some_and(is_ours) {
+        let effect = [GLOBAL, MODE, MODE_LIST].contains(&name);
+        if effect && !holds_ours(&v, name) {
             continue;
         }
         if before == ABSENT {
@@ -175,8 +186,11 @@ pub fn attached(now: &Values) -> Values {
     .all(|name| !v.contains_key(*name))
         && (text(&v, LOCAL).is_some() || text(&v, GLOBAL).is_some());
     let slot = if only_old { GLOBAL } else { MODE };
-    if let Some(Value::List(list)) = v.get_mut(MODE_LIST) {
-        list.push(EFFECT.to_owned());
+    if let Some(Value::List(theirs)) = v.get(MODE_LIST).cloned() {
+        if !theirs.is_empty() {
+            v.insert(CHILD.to_owned(), Value::List(theirs));
+        }
+        change(&mut v, MODE_LIST, Value::List(vec![EFFECT.to_owned()]));
     } else {
         if let Some(child) = text(&v, slot).filter(|id| !is_ours(id)).map(str::to_owned) {
             v.insert(CHILD.to_owned(), Value::Text(child));
@@ -262,6 +276,7 @@ mod tests {
             ]),
             values(&[(LOCAL, t(OTHER)), (GLOBAL, t(DRIVER))]),
             values(&[(LOCAL, t(OTHER))]),
+            values(&[(MODE_LIST, list(&[]))]),
             values(&[(
                 "{b725f130-47ef-101a-a5f1-02608c9eebac},10",
                 Value::Raw(3, vec![1, 2]),
@@ -304,11 +319,20 @@ mod tests {
     }
 
     #[test]
-    fn a_drivers_list_keeps_its_order_with_skyeq_last() {
+    fn a_drivers_list_runs_inside_skyeqs_in_its_order() {
         let on = attached(&values(&[(MODE_LIST, list(&[DRIVER, OTHER]))]));
-        assert_eq!(on.get(MODE_LIST), Some(&list(&[DRIVER, OTHER, EFFECT])));
+        assert_eq!(on.get(MODE_LIST), Some(&list(&[EFFECT])));
+        assert_eq!(on.get(CHILD), Some(&list(&[DRIVER, OTHER])));
         assert_eq!(on.get(MODE), None);
-        assert_eq!(on.get(CHILD), None);
+    }
+
+    #[test]
+    fn a_new_list_from_the_driver_wins_over_what_skyeq_kept() {
+        let mut on = attached(&values(&[(MODE_LIST, list(&[DRIVER]))]));
+        on.insert(MODE_LIST.to_owned(), list(&[OTHER]));
+        assert!(!is_attached(&on));
+        assert_eq!(detached(&on).get(MODE_LIST), Some(&list(&[OTHER])));
+        assert_eq!(attached(&on).get(CHILD), Some(&list(&[OTHER])));
     }
 
     #[test]

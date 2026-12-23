@@ -29,7 +29,8 @@ $drivers = [ordered]@{
   'a plain output'                      = @()
   'enhancements turned off'             = @("$disabled=number:1")
   'a driver with a mode effect'         = @("$fx,6=$global", "$modes,6=list:$default")
-  'a driver with a list of effects'     = @("$fx,14=list:$global", "$modes,6=list:$default")
+  'a driver with a list of effects'     = @("$fx,14=list:$local;$global", "$modes,6=list:$default")
+  'a driver with a list and one more'   = @("$fx,6=$global", "$fx,14=list:$local;$global", "$modes,6=list:$default")
   'a driver with old effects only'      = @("$fx,1=$local", "$fx,2=$global")
   'an output with SkyEQ 1.1'            = @("$fx,7={9E60E31F-EDD7-4A10-859C-3B87590FA892}", "$modes,7=list:$default", "$fx,0={00000000-0000-0000-0000-000000000000}", "$disabled=number:0", '{8173394b-2a84-4b2e-a99c-1ec400fea630},2=number:7')
 }

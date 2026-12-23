@@ -99,7 +99,7 @@ jobs:
           cmake --build target/apo/cmake --config Release
           rm -rf dist && mkdir -p dist/SkyEQ
           cp target/release/skyeq.exe dist/SkyEQ/
-          cp target/apo/cmake/Release/SkyEqApo.dll crates/skyeq-backend-apo/apo/install-apo.cmd crates/skyeq-backend-apo/apo/uninstall-apo.cmd dist/SkyEQ/
+          cp target/apo/cmake/Release/SkyEqApo.dll dist/SkyEQ/
           windeployqt.exe --release --no-translations --qmldir crates/skyeq-qt/qml dist/SkyEQ/skyeq.exe
           cp README.md dist/SkyEQ/
           (cd dist && 7z a -tzip ../SkyEQ-windows-x64.zip SkyEQ > /dev/null)
@@ -109,6 +109,25 @@ jobs:
         with:
           name: windows
           path: SkyEQ-windows-x64.zip
+
+      - name: A virtual sound cable
+        uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
+
+      - name: The sound check
+        run: |
+          cargo build --release -p skyeq-backend-apo --example effect
+          mkdir -p run
+          cp target/release/examples/effect.exe target/apo/cmake/Release/{sound.exe,SkyEqApo.dll} run/
+
+      - name: Open the app as a person would, and measure the sound
+        shell: pwsh
+        run: ./crates/skyeq-backend-apo/apo/tests/app.ps1 dist/SkyEQ
+
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-pictures
+          path: run/*.png
 
   macos:
     name: macOS app
@@ -146,6 +165,7 @@ jobs:
 
       - uses: actions/download-artifact@v5
         with:
+          pattern: "{linux,windows,macos}"
           path: dist
           merge-multiple: true
 

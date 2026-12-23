@@ -38,6 +38,10 @@ const TICK: Duration = Duration::from_millis(200);
 /// How long a tap may hear nothing while apps play.
 const SILENT_FOR: Duration = Duration::from_secs(3);
 
+/// How many times in a row the output may refuse SkyEQ before it gives up:
+/// 5 s of ticks, since an output that is just being changed refuses too.
+const REFUSALS: u32 = 25;
+
 /// What a device's four-letter code is.
 const fn code(c: [u8; 4]) -> u32 {
     u32::from_be_bytes(c)
@@ -143,6 +147,10 @@ struct Worker {
     shown_choices: Option<Vec<OutputChoice>>,
     /// The window was told to start again at another rate.
     rate_told: bool,
+    /// What keeps SkyEQ from the output, as last told.
+    held: Option<String>,
+    /// How many times in a row the output refused SkyEQ.
+    refused: u32,
 }
 
 impl Worker {
@@ -161,6 +169,8 @@ impl Worker {
             shown_on: None,
             shown_choices: None,
             rate_told: false,
+            held: None,
+            refused: 0,
         }
     }
 
@@ -168,7 +178,13 @@ impl Worker {
     fn run(&mut self, requests: &Receiver<Request>) {
         loop {
             match requests.recv_timeout(TICK) {
-                Ok(Request::Default(on)) => self.want = on,
+                Ok(Request::Default(on)) => {
+                    self.want = on;
+                    self.refused = 0;
+                    if !on {
+                        self.hold(None);
+                    }
+                }
                 Ok(Request::Choose(id)) => {
                     let _ = ffi::set_default_output(&id);
                 }
@@ -178,6 +194,15 @@ impl Worker {
             self.tick();
         }
         self.end_tap();
+    }
+
+    /// Says what keeps SkyEQ from the output, once; `None` when nothing
+    /// does any more.
+    fn hold(&mut self, why: Option<String>) {
+        if self.held != why {
+            self.tell(Report::Held(why.clone()));
+            self.held = why;
+        }
     }
 
     /// Sends `report`.
@@ -257,9 +282,8 @@ impl Worker {
                 return;
             }
             None => {
-                self.want = false;
-                self.tell(Report::GaveUp(format!(
-                    "{} runs at {:.0} Hz, which SkyEQ does not play at; choose 44.1 kHz or 48 kHz in Audio MIDI Setup",
+                self.hold(Some(format!(
+                    "{} runs at {:.0} Hz, which SkyEQ does not play at: a call on a Bluetooth headset does this until it ends. Otherwise choose 44.1 kHz or 48 kHz in Audio MIDI Setup",
                     target.name, target.rate
                 )));
                 return;
@@ -270,6 +294,8 @@ impl Worker {
         };
         match Stream::system(&target.uid, effect) {
             Ok(stream) => {
+                self.refused = 0;
+                self.hold(None);
                 self.running = Some(Running {
                     uid: target.uid.clone(),
                     stream,
@@ -279,8 +305,12 @@ impl Worker {
             }
             Err((why, effect)) => {
                 self.effect = Some(effect);
-                self.want = false;
-                self.tell(Report::GaveUp(why));
+                self.refused += 1;
+                if self.refused >= REFUSALS {
+                    self.refused = 0;
+                    self.want = false;
+                    self.tell(Report::GaveUp(why));
+                }
             }
         }
     }

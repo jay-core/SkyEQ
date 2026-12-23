@@ -72,6 +72,12 @@ impl View {
         sequence.store(odd.wrapping_add(1), Ordering::Release);
     }
 
+    /// Says the window still runs.
+    pub(crate) fn beat(&self) {
+        self.word(unsafe { addr_of_mut!((*self.block).beat) })
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
     /// What the effect says of itself.
     pub(crate) fn status(&self) -> Status {
         let read = |at: *mut u32| self.word(at).load(Ordering::Relaxed);

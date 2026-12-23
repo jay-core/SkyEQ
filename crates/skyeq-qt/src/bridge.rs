@@ -82,6 +82,10 @@ pub mod qobject {
         #[qsignal]
         fn alert(self: Pin<&mut EqPanel>, title: QString, body: QString);
 
+        /// SkyEQ was started again while it runs: show the window.
+        #[qsignal]
+        fn called(self: Pin<&mut EqPanel>);
+
         #[qinvokable]
         fn band_freq(self: &EqPanel, index: i32) -> f64;
         #[qinvokable]

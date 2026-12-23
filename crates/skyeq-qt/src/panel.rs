@@ -127,7 +127,7 @@ impl Default for EqPanelRust {
         let notice = studio
             .snapshot::<SECTIONS>(SampleRate::Hz48000, Transition::Crossfade)
             .err()
-            .map(|e| format!("{e:?}"))
+            .map(|e| refusal_text(&StudioError::Render(e)))
             .or(problems);
         let (system, system_note) = SystemState::open(&mut studio);
         let (measure, measure_note) = MeasureState::open();
@@ -359,6 +359,7 @@ impl qobject::EqPanel {
                 panel.listen.send(&snapshot);
                 panel.system.send(&snapshot);
                 panel.tray.sent(Seal::generation(&snapshot), bypassed);
+                panel.system.edited();
                 panel.notice = None;
             }
             Err(e) => self.as_mut().rust_mut().notice = Some(refusal_text(&e)),

@@ -264,6 +264,8 @@ fn run(
         target: config.target.as_deref(),
     };
     let path = path::open(&core, &names, config.rate, effect, gaps)?;
+    let lost: Rc<RefCell<Option<String>>> = Rc::default();
+    let reports = channels.reports.clone();
     let watch = Rc::new(RefCell::new(Watch::new(
         config,
         path.output.clone(),
@@ -321,9 +323,11 @@ fn run(
         })
         .error({
             let mainloop = mainloop.clone();
-            move |id, _seq, _res, _message| {
+            let lost = Rc::clone(&lost);
+            move |id, _seq, _res, message| {
                 // The connection to PipeWire is gone: nothing left to run.
                 if id == pw::core::PW_ID_CORE {
+                    *lost.borrow_mut() = Some(message.to_owned());
                     mainloop.quit();
                 }
             }
@@ -357,6 +361,9 @@ fn run(
     let _ = channels.started.send(Ok(()));
     mainloop.run();
     drop(path);
+    if let Some(why) = lost.take() {
+        let _ = reports.send(Report::Stopped(format!("PipeWire: {why}")));
+    }
     Ok(())
 }
 

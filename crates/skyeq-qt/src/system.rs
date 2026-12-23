@@ -6,10 +6,12 @@
 
 use core::pin::Pin;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use skyeq_app::command::Command;
+use skyeq_app::instance::Instance;
 use skyeq_app::listen;
 use skyeq_app::outputs::{OutputSettings, Outputs, class_of};
 use skyeq_app::session::{Apply, PREAMP_RANGE};
@@ -61,7 +63,19 @@ pub(crate) struct SystemState {
     /// What keeps SkyEQ from the output, shown above the window until it is
     /// solved or dismissed (card R-17).
     trouble: Option<String>,
+    /// When to start the system-wide sound again, while it does not run.
+    retry: Option<Instant>,
+    /// When to keep the changed sound for its output.
+    keep_at: Option<Instant>,
 }
+
+/// How long SkyEQ waits before it starts a system-wide sound again that did
+/// not start or ended by itself.
+const RETRY: Duration = Duration::from_secs(5);
+
+/// How long after the last change the sound is kept for its output, so a
+/// crash or a power cut loses no more than this.
+const KEEP_AFTER: Duration = Duration::from_secs(2);
 
 /// The kind of output, in words.
 const fn kind_name(kind: DeviceKind) -> &'static str {
@@ -83,7 +97,7 @@ fn start(studio: &mut Studio<Solver>) -> Result<Running, String> {
         .unwrap_or(SampleRate::Hz48000);
     let snap = studio
         .snapshot::<SECTIONS>(rate, Transition::Crossfade)
-        .map_err(|e| format!("cannot render for {:.0} Hz: {e:?}", rate.hz()))?;
+        .map_err(|e| crate::panel::refusal_text(&StudioError::Render(e)))?;
     let (feed, mut effect) =
         listen::open_effect(snap, rate).ok_or_else(|| "the chain could not set up".to_owned())?;
     let chain = Chain::new(feed, effect.latency());
@@ -120,8 +134,10 @@ impl SystemState {
             .as_ref()
             .map(|why| format!("System-wide sound cannot start: {why}"));
         let state = Self {
+            asked: settings.system_wide && !std::env::args().any(|a| a == "--tray"),
+            retry: running.is_none().then(|| Instant::now() + RETRY),
+            keep_at: None,
             running,
-            asked: false,
             trouble,
             problem,
             settings,
@@ -191,6 +207,11 @@ impl SystemState {
             (Some(_), None) => "No output".to_owned(),
             (Some(_), Some(o)) => format!("{} · {}", kind_name(o.kind), o.label),
         }
+    }
+
+    /// The sound changed: it is kept for its output soon.
+    pub(crate) fn edited(&mut self) {
+        self.keep_at = Some(Instant::now() + KEEP_AFTER);
     }
 
     /// What keeps SkyEQ from the output, in full, for the window.
@@ -286,6 +307,9 @@ impl qobject::EqPanel {
         }
         let note = panel.system.set_switch(on);
         panel.notice = note;
+        if on && self.rust().system.running.is_none() {
+            self.as_mut().restart_output();
+        }
         self.refresh();
     }
 
@@ -327,6 +351,7 @@ impl qobject::EqPanel {
             self.as_mut().on_report(report);
         }
         self.as_mut().poll_measure();
+        self.as_mut().tend();
         if !shown {
             self.as_mut().watch_tray(true);
             if changed {
@@ -366,6 +391,23 @@ impl qobject::EqPanel {
         }
     }
 
+    /// Starts the system-wide sound again when it is due, keeps a changed
+    /// sound, and shows the window when SkyEQ was started a second time.
+    fn tend(mut self: Pin<&mut Self>) {
+        let due = |at: Option<Instant>| at.is_some_and(|t| Instant::now() >= t);
+        if crate::INSTANCE.get().is_some_and(Instance::called) {
+            self.as_mut().called();
+        }
+        if due(self.rust().system.retry) {
+            self.as_mut().restart_output();
+        }
+        if due(self.rust().system.keep_at)
+            && let Some(output) = self.rust().system.output.clone()
+        {
+            self.keep_sound(&output);
+        }
+    }
+
     /// Acts on one report of SkyEQ's output.
     fn on_report(mut self: Pin<&mut Self>, report: SystemReport) {
         match report {
@@ -380,6 +422,18 @@ impl qobject::EqPanel {
             }
             SystemReport::Outputs(list) => self.as_mut().rust_mut().system.choices = list,
             SystemReport::Rate(_) => self.restart_output(),
+            SystemReport::Stopped(why) => {
+                let system = &mut self.as_mut().rust_mut().system;
+                if let Some(r) = system.running.take() {
+                    r.system.stop();
+                }
+                system.is_default = false;
+                system.trouble = Some(format!(
+                    "System-wide sound stopped: {why}. SkyEQ is starting it again"
+                ));
+                system.problem = Some(why);
+                system.retry = Some(Instant::now() + RETRY);
+            }
             SystemReport::GaveUp(why) => {
                 let mut panel = self.as_mut().rust_mut();
                 panel.system.trouble = Some(format!("System-wide is off. {why}"));
@@ -419,10 +473,14 @@ impl qobject::EqPanel {
                 }
                 state.running = Some(running);
                 state.problem = None;
+                state.trouble = None;
+                state.retry = None;
             }
             Err(why) => {
                 state.trouble = Some(format!("System-wide sound cannot start: {why}"));
                 state.problem = Some(why);
+                state.is_default = false;
+                state.retry = Some(Instant::now() + RETRY);
             }
         }
         self.refresh();
@@ -531,6 +589,7 @@ impl qobject::EqPanel {
     /// Keeps the current sound for `output`.
     fn keep_sound(mut self: Pin<&mut Self>, output: &OutputInfo) {
         let sound = Apply::state(self.rust().studio.session()).sound.clone();
+        self.as_mut().rust_mut().system.keep_at = None;
         let kept = self
             .as_mut()
             .rust_mut()

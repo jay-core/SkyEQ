@@ -12,6 +12,7 @@ use std::sync::Arc;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QString, QUrl};
 use skyeq_app::listen::{self, Feed, Source, Track};
+use skyeq_app::studio::StudioError;
 use skyeq_core::params::Transition;
 use skyeq_core::processor::{Fault, Report};
 use skyeq_core::units::{Rate, SampleRate, Samples, Unit};
@@ -19,6 +20,7 @@ use skyeq_engine::analyzer::{Analyzer, Frame};
 use skyeq_engine::layout::{Bands, Layout};
 
 use crate::bridge::qobject;
+use crate::panel::refusal_text;
 use crate::platform::{self, Playback, Target};
 
 /// The name the system's sound settings show for Listen's stream.
@@ -225,7 +227,7 @@ fn load(url: &QUrl) -> Result<Track, String> {
         .file_name()
         .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
     let bytes = std::fs::read(&path).map_err(|e| format!("Cannot read {name}: {e}"))?;
-    listen::read_wav(&name, &bytes).map_err(|e| format!("Cannot play {name}: {e:?}"))
+    listen::read_wav(&name, &bytes).map_err(|e| format!("Cannot play {name}: {e}"))
 }
 
 impl qobject::EqPanel {
@@ -335,7 +337,7 @@ impl qobject::EqPanel {
                 .rust_mut()
                 .studio
                 .snapshot::<{ listen::SECTIONS }>(rate, Transition::Crossfade)
-                .map_err(|e| format!("Cannot render for {:.0} Hz: {e:?}", rate.hz()))?;
+                .map_err(|e| refusal_text(&StudioError::Render(e)))?;
             let (feed, mut player) = listen::open(snap, rate, source)
                 .ok_or_else(|| "Listen could not set up".to_owned())?;
             let chain = Chain::new(feed, player.latency());

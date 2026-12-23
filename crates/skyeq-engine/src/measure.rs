@@ -55,6 +55,16 @@ pub enum MeasureError {
     Silent,
 }
 
+impl core::fmt::Display for MeasureError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Band => "the sweep does not fit this output",
+            Self::TooShort => "the recording was too short",
+            Self::Silent => "nothing was heard",
+        })
+    }
+}
+
 /// One exponential sine sweep, ready to play and to deconvolve.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sweep {

@@ -78,6 +78,7 @@ Stream open(IMMDevice* device, const char* what)
 
 std::atomic<bool> gStop{false};
 std::atomic<bool> gTake{false};
+std::atomic<skyeq_shared*> gBeats{nullptr};
 std::vector<float> gTaken;
 
 void play(Stream s)
@@ -102,6 +103,9 @@ void play(Stream s)
                 }
             }
             out->ReleaseBuffer(n, 0);
+        }
+        if (skyeq_shared* shared = gBeats) {
+            InterlockedIncrement(reinterpret_cast<volatile LONG*>(&shared->beat));
         }
         Sleep(20);
     }
@@ -183,6 +187,7 @@ void send(skyeq_shared* shared, bool on, double gain)
 int main(int argc, char** argv)
 {
     bool listen = argc < 2 || std::strcmp(argv[1], "play") != 0;
+    bool app = argc > 1 && std::strcmp(argv[1], "app") == 0;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     must(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "COM");
     IMMDeviceEnumerator* all = nullptr;
@@ -209,8 +214,17 @@ int main(int argc, char** argv)
     HANDLE map = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, SKYEQ_SHARED_NAME);
     DWORD why = map ? 0 : GetLastError();
     auto* shared = map ? static_cast<skyeq_shared*>(MapViewOfFile(map, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 0)) : nullptr;
+    gBeats = app ? nullptr : shared;
     int result = 0;
-    if (before < -60.0) {
+    if (app) {
+        skyeq_shared none{};
+        const skyeq_shared* now = shared ? shared : &none;
+        uint32_t heard = now->heard;
+        uint32_t beats = now->beat;
+        Sleep(1000);
+        std::printf("level %.2f dBFS, enabled %u, state %u, beats %u, buffers %u\n", before, now->enabled, now->state,
+                    now->beat - beats, now->heard - heard);
+    } else if (before < -60.0) {
         std::printf("FAIL: the cable carries no sound\n");
         result = 4;
     } else if (!shared) {
@@ -235,10 +249,16 @@ int main(int argc, char** argv)
         send(shared, false, -12.0);
         Sleep(500);
         double off = level(rate);
+        send(shared, true, -12.0);
+        gBeats = nullptr;
+        Sleep(4000);
+        double gone = level(rate);
         std::printf("tone, SkyEQ on with -12 dB at 1 kHz: %.2f dBFS (%.2f dB)\n", on, on - before);
         std::printf("tone, SkyEQ off again: %.2f dBFS (%.2f dB)\n", off, off - before);
-        std::printf("buffers through the effect: %u, channels %u\n", heard, shared->channels);
-        if (std::fabs(on - before + 12.0) > 0.5 || std::fabs(off - before) > 0.2) {
+        std::printf("tone, SkyEQ ended without a word: %.2f dBFS (%.2f dB)\n", gone, gone - before);
+        std::printf("buffers through the effect: %u, channels %u, driver's own effects inside: %u\n", heard,
+                    shared->channels, shared->hosted);
+        if (std::fabs(on - before + 12.0) > 0.5 || std::fabs(off - before) > 0.2 || std::fabs(gone - before) > 0.2) {
             std::printf("FAIL: the equalizer did not change the sound as set\n");
             result = 6;
         }

@@ -37,12 +37,14 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Reads `path`. A missing file gives the defaults; a bad one gives the
-    /// defaults and the reason.
+    /// Reads `path`. A missing file gives the defaults; a bad one, or one
+    /// that cannot be read, gives the defaults and the reason.
     #[must_use]
     pub fn load(path: &Path) -> (Self, Option<String>) {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return (Self::default(), None);
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Self::default(), None),
+            Err(e) => return (Self::default(), Some(format!("{}: {e}", path.display()))),
         };
         match parse(&text) {
             Ok(settings) => (settings, None),
@@ -114,6 +116,16 @@ fn parse(text: &str) -> Result<Settings, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_said() {
+        let folder = std::env::temp_dir();
+        let (settings, why) = Settings::load(&folder);
+        assert_eq!(settings, Settings::default());
+        assert!(why.is_some_and(|w| w.starts_with(&folder.display().to_string())));
+        let (_, why) = Settings::load(&folder.join("skyeq-no-such-file.toml"));
+        assert_eq!(why, None);
+    }
 
     #[test]
     fn settings_round_trip_and_bad_ones_are_refused() {

@@ -16,18 +16,10 @@ foreach ($root in 'HKLM:', 'HKCU:') {
 $names = (0, 1, 2, 5, 6, 7, 13, 14, 15 | ForEach-Object { "$fx,$_" }) + (5, 6, 7 | ForEach-Object { "$modes,$_" }) + $child
 $base = @("$fx,0={00000000-0000-0000-0000-000000000000}", "$modes,5=list:$default", "$modes,6=list:$default")
 $ways = [ordered]@{
-  'list global,sky'              = $base + "$fx,14=list:$g;$s"
-  'list sky,global'              = $base + "$fx,14=list:$s;$g"
-  'list sky'                     = $base + "$fx,14=list:$s"
-  'list sky child global'        = $base + "$fx,14=list:$s" + "$child=$g"
-  'list global, one sky'         = $base + "$fx,14=list:$g" + "$fx,6=$s"
-  'one sky child global'         = $base + "$fx,6=$s" + "$child=$g"
-  'old local+global, no sky'     = @("$fx,1=$l", "$fx,2=$g")
-  'old local+sky'                = @("$fx,1=$l", "$fx,2=$s")
-  'old sky only'                 = @("$fx,2=$s")
-  'stream local, mode sky child' = $base + "$fx,5=$l" + "$fx,6=$s" + "$child=$g"
-  'same, old kept'               = $base + "$fx,1=$l" + "$fx,2=$g" + "$fx,5=$l" + "$fx,6=$s" + "$child=$g"
-  'mode sky child, old kept'     = $base + "$fx,1=$l" + "$fx,2=$g" + "$fx,6=$s" + "$child=$g"
+  'list sky, one global'        = $base + "$fx,14=list:$s" + "$fx,6=$g"
+  'list sky, one sky'           = $base + "$fx,14=list:$s" + "$fx,6=$s"
+  'list global, one sky'        = $base + "$fx,14=list:$g" + "$fx,6=$s"
+  'list sky, children in order' = $base + "$fx,14=list:$s" + "$child=list:$l;$g"
 }
 ./effect.exe --set-up-effect
 foreach ($way in $ways.Keys) {

@@ -319,3 +319,15 @@ fn import_picks_the_format_and_names_the_preset() {
     assert_eq!(format_of("x.CSV"), Format::Csv);
     assert!(import("x.csv", AUTOEQ).is_err());
 }
+
+#[test]
+fn a_dot_in_a_name_stays() {
+    for (file, name) in [
+        ("Night 2.0.txt", "Night 2.0"),
+        ("HD 6XX v1.1.skyeq.toml", "HD 6XX v1.1"),
+        ("/a/b/Room.CSV", "Room"),
+        ("no ending", "no ending"),
+    ] {
+        assert_eq!(super::name_of(file), name);
+    }
+}

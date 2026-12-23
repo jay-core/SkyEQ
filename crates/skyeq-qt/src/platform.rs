@@ -72,7 +72,7 @@ mod linux {
 
     /// A PipeWire error, in the status line's words.
     fn text(e: &backend::StreamError) -> String {
-        format!("PipeWire: {e:?}")
+        e.to_string()
     }
 
     /// The user's settings home: `$XDG_CONFIG_HOME`, else `~/.config`.

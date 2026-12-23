@@ -38,6 +38,7 @@
 
 pub mod command;
 pub mod corrections;
+pub mod instance;
 pub mod library;
 pub mod listen;
 pub mod log;

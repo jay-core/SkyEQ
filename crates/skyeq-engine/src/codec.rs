@@ -235,12 +235,17 @@ pub fn format_of(file_name: &str) -> Format {
     }
 }
 
-/// A file's display name: its name without folders and extensions.
+/// The endings preset files have.
+const ENDINGS: [&str; 4] = [".skyeq.toml", ".toml", ".txt", ".csv"];
+
+/// A file's display name: its name without folders and a preset's ending.
 #[must_use]
 pub fn name_of(file_name: &str) -> String {
     let base = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
-    let stem = base.split_once('.').map_or(base, |(stem, _)| stem);
-    stem.trim().to_owned()
+    let lower = base.to_ascii_lowercase();
+    let ending = ENDINGS.iter().find(|e| lower.ends_with(**e));
+    let stem = ending.and_then(|e| base.get(..base.len() - e.len()));
+    stem.unwrap_or(base).trim().to_owned()
 }
 
 /// Reads a file chosen by the user, in the format its name says. A preset

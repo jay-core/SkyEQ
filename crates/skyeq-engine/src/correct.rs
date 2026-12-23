@@ -61,6 +61,15 @@ pub enum CorrectError {
     NotFinite,
 }
 
+impl core::fmt::Display for CorrectError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::TooFew => "too little was measured",
+            Self::NotFinite => "the measurement holds invalid numbers",
+        })
+    }
+}
+
 /// What a correction may do on one device.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limits {

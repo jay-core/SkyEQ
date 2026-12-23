@@ -461,10 +461,26 @@ fn same_name(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
 
-/// `name` as a file name: letters, digits, spaces and `-_()` kept, the rest
-/// `_`.
+/// The longest file name made from a preset's name, in bytes: every system
+/// takes 255, and SkyEQ adds a number and an extension.
+const MAX_STEM: usize = 200;
+
+/// Names Windows keeps for devices: it saves no file called so, whatever
+/// the extension.
+fn is_device(stem: &str) -> bool {
+    let name = stem.to_ascii_uppercase();
+    let port = name
+        .strip_prefix("COM")
+        .or_else(|| name.strip_prefix("LPT"));
+    ["CON", "PRN", "AUX", "NUL"].contains(&name.as_str())
+        || port.is_some_and(|n| n.chars().count() == 1 && n.chars().all(char::is_numeric))
+}
+
+/// `name` as a file name every system takes: letters, digits, spaces and
+/// `-_()` kept, the rest `_`.
 fn stem(name: &str) -> String {
-    name.chars()
+    let mut stem = name
+        .chars()
         .map(|c| {
             if c.is_alphanumeric() || " -_()".contains(c) {
                 c
@@ -474,7 +490,14 @@ fn stem(name: &str) -> String {
         })
         .collect::<String>()
         .trim()
-        .to_owned()
+        .to_owned();
+    while stem.len() > MAX_STEM {
+        stem.pop();
+    }
+    if is_device(&stem) {
+        stem.push('_');
+    }
+    stem
 }
 
 /// `preset` as a SkyEQ TOML file.
@@ -597,6 +620,23 @@ mod tests {
 
     fn vocal() -> Preset {
         builtin::presets().into_iter().nth(5).unwrap()
+    }
+
+    #[test]
+    fn every_system_takes_the_file_names() {
+        for (name, file) in [
+            ("Late night", "Late night"),
+            ("AC/DC: live?", "AC_DC_ live_"),
+            ("aux", "aux_"),
+            ("Com1", "Com1_"),
+            ("LPT9", "LPT9_"),
+            ("Company", "Company"),
+            ("Auxiliary", "Auxiliary"),
+        ] {
+            assert_eq!(stem(name), file);
+        }
+        let long = stem(&"語".repeat(MAX_NAME));
+        assert!(long.len() <= MAX_STEM && long.chars().all(|c| c == '語'));
     }
 
     #[test]

@@ -34,7 +34,9 @@ Item {
             Mono {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: "SkyEQ plays to the output you pick, as Settings would. Each one keeps its own sound."
+                text: Store.system === "Windows"
+                    ? "Pick the output in Windows' Sound settings: a click here opens them. Each one keeps its own sound."
+                    : "SkyEQ plays to the output you pick, as Settings would. Each one keeps its own sound."
                 color: Theme.sub
                 bottomPadding: 6
             }

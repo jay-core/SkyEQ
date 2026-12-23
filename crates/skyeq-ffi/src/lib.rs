@@ -251,6 +251,12 @@ pub struct SkyeqShared {
     pub rate: u32,
     /// How the APO is, an [`EffectState`].
     pub state: u32,
+    /// How many of the driver's own effects the APO runs before SkyEQ.
+    pub hosted: u32,
+    /// The window adds one five times a second while it runs. Once this
+    /// stands still the APO passes the sound through untouched, so a SkyEQ
+    /// that ended without a word leaves nothing behind (card R-17).
+    pub beat: u32,
 }
 
 /// How the Windows APO is, as it says in the shared block (card R-17).

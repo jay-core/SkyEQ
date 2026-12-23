@@ -90,6 +90,7 @@ Window {
     }
     Connections {
         target: EqPanel
+        function onCalled() { win.openWindow() }
         function onAlert(title, body) {
             if (win.trayShown && tray.supportsMessages) tray.showMessage(title, body)
         }
@@ -122,7 +123,7 @@ Window {
     Timer {
         interval: win.visible || trayPanel.visible ? 50 : 250
         repeat: true
-        running: EqPanel.playing || EqPanel.live
+        running: true
         onTriggered: EqPanel.poll(win.visible)
     }
 
@@ -133,7 +134,7 @@ Window {
         Behavior on color { ColorAnimation { duration: Theme.slow; easing.type: Easing.OutQuad } }
 
         Header { id: header; width: parent.width; z: 2 }
-        Trouble { id: trouble; y: header.height; width: parent.width }
+        Trouble { id: trouble; what: win.shooting ? "" : Store.trouble; y: header.height; width: parent.width }
         Item {
             id: body
             y: header.height + trouble.height

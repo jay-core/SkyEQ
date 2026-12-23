@@ -93,6 +93,9 @@ pub enum Report {
     /// The output plays through SkyEQ only after a set-up, needed for this
     /// reason: [`Link::set_up`] does it. Only Windows sends it (card R-17).
     NeedsSetUp(String),
+    /// The system-wide sound ended by itself, for this reason: the window
+    /// starts it again (card R-17).
+    Stopped(String),
 }
 
 /// What the window asks of a backend's system-wide sound.
