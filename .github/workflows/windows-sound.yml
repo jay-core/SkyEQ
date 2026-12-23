@@ -39,6 +39,8 @@ jobs:
       - name: Install as a person would
         shell: cmd
         run: |
+          type nul > C:\Users\Public\skyeq-apo.log
+          icacls C:\Users\Public\skyeq-apo.log /grant Everyone:F
           copy /y target\apo\cmake\Release\SkyEqApo.dll crates\skyeq-backend-apo\apo\
           call crates\skyeq-backend-apo\apo\install-apo.cmd < nul
           exit /b 0
@@ -56,13 +58,15 @@ jobs:
           ./target/apo/cmake/Release/sound.exe
           $code = $LASTEXITCODE
           '--- what Windows asked of the effect'
-          Get-Content C:\Windows\Temp\skyeq-apo.log -ErrorAction SilentlyContinue
+          Get-Content C:\Users\Public\skyeq-apo.log -ErrorAction SilentlyContinue
           '--- the whole effect setup of each output'
           Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' | ForEach-Object { reg query ($_.Name + '\FxProperties') }
           reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Audio'
           Get-Item 'C:\Program Files\SkyEQ\SkyEqApo.dll' | Format-List FullName, Length
           '--- effects registered on each output'
           reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' /s /f 'd04e05a6' 2>&1 | Out-String
+          '--- refused files'
+          Get-WinEvent -LogName 'Microsoft-Windows-CodeIntegrity/Operational' -MaxEvents 15 -ErrorAction SilentlyContinue | Format-List TimeCreated, Id, Message | Out-String -Width 400
           '--- newest audio events'
           Get-WinEvent -ListLog '*Audio*' -ErrorAction SilentlyContinue | Where-Object RecordCount | ForEach-Object {
             Get-WinEvent -LogName $_.LogName -MaxEvents 12 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 300

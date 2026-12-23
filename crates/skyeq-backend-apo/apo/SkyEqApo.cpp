@@ -46,7 +46,7 @@ HMODULE gModule = nullptr;
 void trace(const char* what, long code = 0)
 {
 #ifdef SKYEQ_TRACE
-    HANDLE f = CreateFileW(L"C:\\Windows\\Temp\\skyeq-apo.log", FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
+    HANDLE f = CreateFileW(L"C:\\Users\\Public\\skyeq-apo.log", FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
     if (f != INVALID_HANDLE_VALUE) {
         char line[256];
         int n = wsprintfA(line, "%lu %s 0x%08lx\r\n", GetCurrentProcessId(), what, code);

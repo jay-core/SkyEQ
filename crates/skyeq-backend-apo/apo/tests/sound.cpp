@@ -191,6 +191,7 @@ int main()
     Sleep(1500);
     double before = level(rate);
     std::printf("tone, SkyEQ off: %.2f dBFS\n", before);
+    std::system("tasklist /m /fi \"imagename eq audiodg.exe\"");
     HANDLE map = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, SKYEQ_SHARED_NAME);
     DWORD why = map ? 0 : GetLastError();
     auto* shared = map ? static_cast<skyeq_shared*>(MapViewOfFile(map, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 0)) : nullptr;
