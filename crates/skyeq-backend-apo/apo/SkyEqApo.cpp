@@ -42,6 +42,24 @@ const wchar_t kAccess[] = L"D:(A;;GA;;;SY)(A;;GA;;;LS)(A;;GA;;;WR)(A;;GA;;;BA)(A
 const DWORD kAbsent = 0xffffffff;
 
 HMODULE gModule = nullptr;
+
+void trace(const char* what, long code = 0)
+{
+#ifdef SKYEQ_TRACE
+    HANDLE f = CreateFileW(L"C:\\Windows\\Temp\\skyeq-apo.log", FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
+    if (f != INVALID_HANDLE_VALUE) {
+        char line[256];
+        int n = wsprintfA(line, "%lu %s 0x%08lx\r\n", GetCurrentProcessId(), what, code);
+        DWORD done = 0;
+        WriteFile(f, line, static_cast<DWORD>(n), &done, nullptr);
+        CloseHandle(f);
+    }
+#else
+    (void)what;
+    (void)code;
+#endif
+}
+
 std::atomic<long> gObjects{0};
 std::atomic<long> gLocks{0};
 
@@ -160,11 +178,13 @@ public:
         p->u32NumAPOInterfaces = 1;
         p->iidAPOInterfaceList[0] = __uuidof(IAudioProcessingObject);
         *props = p;
+        trace("registration read");
         return S_OK;
     }
 
     STDMETHODIMP Initialize(UINT32 size, BYTE* data) override
     {
+        trace("initialize, bytes", static_cast<long>(size));
         if (!data || size < sizeof(APOInitBaseStruct)) {
             return E_INVALIDARG;
         }
@@ -183,6 +203,7 @@ public:
         if (supported) {
             *supported = nullptr;
         }
+        trace("input format asked");
         if (child) {
             return child->IsInputFormatSupported(opposite, requested, supported);
         }
@@ -195,6 +216,7 @@ public:
         if (supported) {
             *supported = nullptr;
         }
+        trace("output format asked");
         if (child) {
             return child->IsOutputFormatSupported(opposite, requested, supported);
         }
@@ -244,6 +266,7 @@ public:
                 }
             }
         }
+        trace("lock, channels", static_cast<long>(channels));
         listen();
         if (shared) {
             shared->channels = channels;
@@ -342,6 +365,7 @@ private:
             *ppv = found = static_cast<IAudioSystemEffects2*>(this);
         }
         if (!found) {
+            trace("asked for an unknown interface", static_cast<long>(riid.Data1));
             *ppv = nullptr;
             return E_NOINTERFACE;
         }
@@ -408,6 +432,7 @@ private:
         if (sd) {
             LocalFree(sd);
         }
+        trace("shared block", mapping ? 0 : static_cast<long>(GetLastError()));
         if (mapping) {
             shared = static_cast<skyeq_shared*>(
                 MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(skyeq_shared)));
@@ -505,6 +530,7 @@ public:
             return E_POINTER;
         }
         *ppv = nullptr;
+        trace(outer ? "create inside another object" : "create alone");
         if (outer && riid != __uuidof(IUnknown)) {
             return CLASS_E_NOAGGREGATION;
         }
@@ -807,6 +833,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID)
     if (reason == DLL_PROCESS_ATTACH) {
         gModule = module;
         DisableThreadLibraryCalls(module);
+        trace("loaded");
     }
     return TRUE;
 }
@@ -817,6 +844,7 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, LPVOID* ppv)
         return E_POINTER;
     }
     *ppv = nullptr;
+    trace("class asked for");
     if (clsid != kClsid) {
         return CLASS_E_CLASSNOTAVAILABLE;
     }

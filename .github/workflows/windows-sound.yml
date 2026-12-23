@@ -33,7 +33,7 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p skyeq-ffi --lib --target-dir target/apo
-          cmake -S crates/skyeq-backend-apo/apo -B target/apo/cmake -A x64
+          cmake -S crates/skyeq-backend-apo/apo -B target/apo/cmake -A x64 -DSKYEQ_TRACE=ON
           cmake --build target/apo/cmake --config Release
 
       - name: Install as a person would
@@ -55,8 +55,12 @@ jobs:
           }
           ./target/apo/cmake/Release/sound.exe
           $code = $LASTEXITCODE
-          '--- who loaded the effect'
-          tasklist /m SkyEqApo.dll
+          '--- what Windows asked of the effect'
+          Get-Content C:\Windows\Temp\skyeq-apo.log -ErrorAction SilentlyContinue
+          '--- the whole effect setup of each output'
+          Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' | ForEach-Object { reg query ($_.Name + '\FxProperties') }
+          reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Audio'
+          Get-Item 'C:\Program Files\SkyEQ\SkyEqApo.dll' | Format-List FullName, Length
           '--- effects registered on each output'
           reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' /s /f 'd04e05a6' 2>&1 | Out-String
           '--- newest audio events'
