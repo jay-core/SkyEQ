@@ -46,6 +46,13 @@ jobs:
       - name: Play, record, compare
         shell: pwsh
         run: |
+          foreach ($root in 'HKLM:', 'HKCU:') {
+            foreach ($leaf in 'microphone', 'microphone\NonPackaged') {
+              $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\$leaf"
+              New-Item $key -Force | Out-Null
+              Set-ItemProperty $key Value Allow
+            }
+          }
           ./target/apo/cmake/Release/sound.exe
           $code = $LASTEXITCODE
           '--- who loaded the effect'
