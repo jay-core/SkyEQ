@@ -37,7 +37,7 @@ use skyeq_engine::device::{DeviceClass, DeviceProfile};
 use skyeq_engine::preset::Preset;
 
 use crate::command::Module;
-use crate::library::{LibraryError, read_folder, write_atomic};
+use crate::library::{LibraryError, files_in, read_folder, write_atomic};
 use crate::state::Sound;
 
 /// Tag: the sound was changed after its preset was applied.
@@ -125,10 +125,7 @@ impl Outputs {
             problems: Vec::new(),
         };
         outputs.read_settings();
-        let Ok(entries) = fs::read_dir(&outputs.dir) else {
-            return outputs;
-        };
-        for (file, preset) in read_folder(entries) {
+        for (file, preset) in read_folder(&outputs.dir, &mut outputs.problems) {
             match preset {
                 Ok(preset) => match preset.meta.tuned_on.clone() {
                     Some(output) => {
@@ -156,16 +153,9 @@ impl Outputs {
 
     /// Reads every output's own settings file in the folder.
     fn read_settings(&mut self) {
-        let Ok(entries) = fs::read_dir(&self.dir) else {
-            return;
-        };
-        let mut files: Vec<PathBuf> = entries
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.to_string_lossy().ends_with(SETTINGS_FILE))
-            .collect();
-        files.sort();
-        for file in files {
+        let files = files_in(&self.dir, &mut Vec::new());
+        let ours = |p: &PathBuf| p.to_string_lossy().ends_with(SETTINGS_FILE);
+        for file in files.into_iter().filter(ours) {
             let read = fs::read_to_string(&file)
                 .map_err(|e| e.to_string())
                 .and_then(|text| parse_settings(&text));

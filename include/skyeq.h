@@ -99,7 +99,7 @@ typedef struct skyeq_shared {
     uint32_t     rate;          /* the same, Hz */
     uint32_t     state;         /* skyeq_effect_state */
     uint32_t     hosted;        /* the driver's own effects the APO runs first */
-    volatile uint32_t beat;     /* one more five times a second while SkyEQ runs */
+    volatile uint32_t beat;     /* one more several times a second while SkyEQ runs */
 } skyeq_shared;
 
 /* How the APO is. */

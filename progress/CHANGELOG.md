@@ -3,6 +3,38 @@
 One entry per app version (card R-1). Each entry says what you can try, what is measured,
 and what is not there yet. Run it with `tools/run.sh`.
 
+## SkyEQ 1.2 · R-17 Windows sets itself up, and SkyEQ recovers by itself (2026-12-23, card R-17, D47)
+
+**Why Windows was silent.** 1.1 attached its effect where Windows did not load it (the
+endpoint slot), the effect refused the way Windows creates it, and the window never heard
+which output plays. All three are fixed.
+
+**Built.**
+
+- **No installer.** Open SkyEQ and turn on System-wide: it adds its effect behind one
+  Windows question. **Remove from Windows** in the menu takes everything back.
+- **A banner** says what keeps SkyEQ from the output: the step, and the system's reason.
+- **A driver's own effects** keep running, inside SkyEQ's, one or a whole list.
+
+**The audit: found and fixed.**
+
+- Opening SkyEQ twice started two, which fought over the sound. The second now shows the
+  first one's window.
+- If the window crashed on Windows, its effect went on. It now lets go after 3 seconds.
+- System-wide sound that failed to start, or stopped, never came back. SkyEQ now tries
+  again every 5 seconds.
+- On the Mac, a Bluetooth call or one failed try while the output changed turned
+  System-wide off. SkyEQ now waits.
+- A crash or power cut lost the output's sound. It is now kept 2 seconds after a change.
+- The Windows effect switched on and off without a fade.
+- Presets named like a Windows device (`AUX`, `COM1`) or with long non-Latin names could
+  not be saved. A dot in an imported file's name cut the name short.
+- A settings file that could not be read was silently replaced by the defaults.
+- Some messages showed programmer's text.
+
+**Not verified.** Windows 10 or 11 on a PC with a real sound card, and Windows' own
+question there. What is missing is in [the gap list](../docs/11_gap_list.md).
+
 ## P7b · R-16 Windows system-wide sound (2026-12-09, card R-16, D45)
 
 **Built.**

@@ -725,7 +725,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "skyeq-app"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "libm",
  "skyeq-backend-api",
@@ -737,14 +737,14 @@ dependencies = [
 
 [[package]]
 name = "skyeq-backend-api"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "skyeq-core",
 ]
 
 [[package]]
 name = "skyeq-backend-apo"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "cc",
  "skyeq-backend-api",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "skyeq-backend-coreaudio"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "cc",
  "skyeq-backend-api",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "skyeq-backend-pipewire"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "pipewire",
  "skyeq-app",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "skyeq-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "skyeq-core",
  "skyeq-engine",
@@ -783,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "skyeq-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "libm",
  "skyeq-rt",
@@ -791,7 +791,7 @@ dependencies = [
 
 [[package]]
 name = "skyeq-engine"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "libm",
  "skyeq-core",
@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "skyeq-ffi"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "skyeq-core",
  "skyeq-rt",
@@ -808,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "skyeq-qt"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -827,7 +827,7 @@ dependencies = [
 
 [[package]]
 name = "skyeq-rt"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "smallvec"

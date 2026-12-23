@@ -40,10 +40,7 @@ impl Corrections {
             curves: HashMap::new(),
             problems: Vec::new(),
         };
-        let Ok(entries) = fs::read_dir(&corrections.dir) else {
-            return corrections;
-        };
-        for (file, preset) in read_folder(entries) {
+        for (file, preset) in read_folder(&corrections.dir, &mut corrections.problems) {
             match preset {
                 Ok(Preset {
                     curve,
@@ -126,6 +123,16 @@ mod tests {
             gain: Decibels::try_new(-5.5).unwrap(),
             q: Q::try_new(2.25).unwrap(),
         }])
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_said() {
+        let folder = TestFolder::new("corrections-file");
+        assert_eq!(Corrections::open(folder.0.clone()).problems.len(), 0);
+        std::fs::write(&folder.0, "a file, not a folder").unwrap();
+        let problems = Corrections::open(folder.0.clone()).problems;
+        std::fs::remove_file(&folder.0).unwrap();
+        assert_eq!(problems.len(), 1);
     }
 
     #[test]

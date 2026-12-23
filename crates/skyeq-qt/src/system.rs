@@ -436,13 +436,13 @@ impl qobject::EqPanel {
             }
             SystemReport::GaveUp(why) => {
                 let mut panel = self.as_mut().rust_mut();
-                panel.system.trouble = Some(format!("System-wide is off. {why}"));
+                panel.system.trouble = Some(format!("System-wide is off: {why}"));
                 let note = panel.system.set_switch(false);
                 panel.notice = note;
             }
             SystemReport::Held(why) => {
                 self.as_mut().rust_mut().system.trouble =
-                    why.map(|why| format!("System-wide is waiting. {why}"));
+                    why.map(|why| format!("System-wide is waiting: {why}"));
             }
             SystemReport::NeedsSetUp(why) => {
                 let system = &mut self.as_mut().rust_mut().system;
@@ -450,7 +450,7 @@ impl qobject::EqPanel {
                     r.system.set_up();
                 } else {
                     system.trouble = Some(format!(
-                        "System-wide is waiting. {why}. Turn System-wide off and on to add it"
+                        "System-wide is waiting: {why}. Turn System-wide off and on to add it"
                     ));
                 }
                 system.asked = false;

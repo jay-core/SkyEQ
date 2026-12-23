@@ -5,9 +5,10 @@
 //! Windows keeps each output's effects in the values of its `FxProperties`
 //! key. SkyEQ takes the **mode effect**, which hears every app mixed
 //! together. It keeps what was there: a driver's own mode effects run first,
-//! inside SkyEQ's and in their order, because Windows Server 2025 does not
-//! load SkyEQ beside others in a list. Every value SkyEQ changes is stored
-//! beside it, so [`detached`] gives back exactly what [`attached`] found.
+//! inside SkyEQ's and in their order, so one that does not start cannot keep
+//! SkyEQ out. A driver with effects of the old kind (before Windows 8.1)
+//! gets them in the new places. Every value SkyEQ changes is stored beside
+//! it, so [`detached`] gives back exactly what [`attached`] found.
 
 use std::collections::BTreeMap;
 
@@ -34,13 +35,14 @@ const LIST_1_1: &str = "{8173394b-2a84-4b2e-a99c-1ec400fea630},3";
 const DISABLED_1_1: &str = "{8173394b-2a84-4b2e-a99c-1ec400fea630},4";
 
 /// Each value SkyEQ may change, and where it keeps what was there.
-const KEPT: [(&str, &str); 6] = [
+const KEPT: [(&str, &str); 7] = [
     (ASSOCIATION, "{8173394b-2a84-4b2e-a99c-1ec400fea630},10"),
-    (GLOBAL, "{8173394b-2a84-4b2e-a99c-1ec400fea630},11"),
+    (STREAM, "{8173394b-2a84-4b2e-a99c-1ec400fea630},11"),
     (MODE, "{8173394b-2a84-4b2e-a99c-1ec400fea630},12"),
     (MODE_MODES, "{8173394b-2a84-4b2e-a99c-1ec400fea630},13"),
     (DISABLED, "{8173394b-2a84-4b2e-a99c-1ec400fea630},14"),
     (MODE_LIST, "{8173394b-2a84-4b2e-a99c-1ec400fea630},15"),
+    (STREAM_MODES, "{8173394b-2a84-4b2e-a99c-1ec400fea630},16"),
 ];
 
 const EVERY_KIND: &str = "{00000000-0000-0000-0000-000000000000}";
@@ -154,8 +156,12 @@ pub fn detached(now: &Values) -> Values {
         let Some(before) = v.remove(kept) else {
             continue;
         };
-        let effect = [GLOBAL, MODE, MODE_LIST].contains(&name);
-        if effect && !holds_ours(&v, name) {
+        let written = match name {
+            MODE | MODE_LIST => holds_ours(&v, name),
+            STREAM => v.get(STREAM) == v.get(LOCAL),
+            _ => true,
+        };
+        if !written {
             continue;
         }
         if before == ABSENT {
@@ -185,23 +191,28 @@ pub fn attached(now: &Values) -> Values {
     .iter()
     .all(|name| !v.contains_key(*name))
         && (text(&v, LOCAL).is_some() || text(&v, GLOBAL).is_some());
-    let slot = if only_old { GLOBAL } else { MODE };
-    if let Some(Value::List(theirs)) = v.get(MODE_LIST).cloned() {
-        if !theirs.is_empty() {
-            v.insert(CHILD.to_owned(), Value::List(theirs));
-        }
-        change(&mut v, MODE_LIST, Value::List(vec![EFFECT.to_owned()]));
-    } else {
-        if let Some(child) = text(&v, slot).filter(|id| !is_ours(id)).map(str::to_owned) {
-            v.insert(CHILD.to_owned(), Value::Text(child));
-        }
-        change(&mut v, slot, Value::Text(EFFECT.to_owned()));
+    let default = || Value::List(vec![DEFAULT_MODE.to_owned()]);
+    if only_old && let Some(local) = v.get(LOCAL).cloned() {
+        change(&mut v, STREAM, local);
+        change(&mut v, STREAM_MODES, default());
     }
-    if slot == MODE && !v.contains_key(MODE_MODES) {
+    let single = if only_old { GLOBAL } else { MODE };
+    let theirs = match text(&v, single) {
+        Some(one) => Some(Value::Text(one.to_owned())),
+        None => v.get(MODE_LIST).cloned(),
+    };
+    if let Some(theirs) = theirs.filter(|t| *t != Value::List(Vec::new())) {
+        v.insert(CHILD.to_owned(), theirs);
+    }
+    change(&mut v, MODE, Value::Text(EFFECT.to_owned()));
+    if v.contains_key(MODE_LIST) {
+        change(&mut v, MODE_LIST, Value::List(vec![EFFECT.to_owned()]));
+    }
+    if !v.contains_key(MODE_MODES) {
         let modes = [STREAM_MODES, ENDPOINT_MODES]
             .iter()
             .find_map(|name| v.get(*name).cloned())
-            .unwrap_or_else(|| Value::List(vec![DEFAULT_MODE.to_owned()]));
+            .unwrap_or_else(default);
         change(&mut v, MODE_MODES, modes);
     }
     if !v.contains_key(ASSOCIATION) {
@@ -276,6 +287,7 @@ mod tests {
             ]),
             values(&[(LOCAL, t(OTHER)), (GLOBAL, t(DRIVER))]),
             values(&[(LOCAL, t(OTHER))]),
+            values(&[(GLOBAL, t(DRIVER))]),
             values(&[(MODE_LIST, list(&[]))]),
             values(&[(
                 "{b725f130-47ef-101a-a5f1-02608c9eebac},10",
@@ -323,7 +335,7 @@ mod tests {
         let on = attached(&values(&[(MODE_LIST, list(&[DRIVER, OTHER]))]));
         assert_eq!(on.get(MODE_LIST), Some(&list(&[EFFECT])));
         assert_eq!(on.get(CHILD), Some(&list(&[DRIVER, OTHER])));
-        assert_eq!(on.get(MODE), None);
+        assert_eq!(on.get(MODE), Some(&t(EFFECT)));
     }
 
     #[test]
@@ -336,13 +348,25 @@ mod tests {
     }
 
     #[test]
-    fn an_old_drivers_global_effect_is_kept_and_nothing_new_is_added() {
+    fn a_driver_with_a_list_and_one_effect_gets_skyeq_in_both() {
+        let on = attached(&values(&[
+            (MODE, t(DRIVER)),
+            (MODE_LIST, list(&[DRIVER, OTHER])),
+        ]));
+        assert_eq!(on.get(MODE), Some(&t(EFFECT)));
+        assert_eq!(on.get(MODE_LIST), Some(&list(&[EFFECT])));
+        assert_eq!(on.get(CHILD), Some(&t(DRIVER)));
+    }
+
+    #[test]
+    fn effects_of_the_old_kind_move_to_the_new_places() {
         let on = attached(&values(&[(LOCAL, t(OTHER)), (GLOBAL, t(DRIVER))]));
         assert_eq!(on.get(LOCAL), Some(&t(OTHER)));
-        assert_eq!(on.get(GLOBAL), Some(&t(EFFECT)));
+        assert_eq!(on.get(GLOBAL), Some(&t(DRIVER)));
+        assert_eq!(on.get(STREAM), Some(&t(OTHER)));
+        assert_eq!(on.get(STREAM_MODES), Some(&list(&[DEFAULT_MODE])));
+        assert_eq!(on.get(MODE), Some(&t(EFFECT)));
         assert_eq!(on.get(CHILD), Some(&t(DRIVER)));
-        assert_eq!(on.get(MODE), None);
-        assert_eq!(on.get(MODE_MODES), None);
     }
 
     #[test]

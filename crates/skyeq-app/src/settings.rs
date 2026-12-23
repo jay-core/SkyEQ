@@ -119,7 +119,9 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_be_read_is_said() {
-        let folder = std::env::temp_dir();
+        let made = crate::library::TestFolder::new("settings-folder");
+        let folder = made.0.clone();
+        std::fs::create_dir_all(&folder).unwrap();
         let (settings, why) = Settings::load(&folder);
         assert_eq!(settings, Settings::default());
         assert!(why.is_some_and(|w| w.starts_with(&folder.display().to_string())));

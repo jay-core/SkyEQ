@@ -6,10 +6,13 @@ import SkyEQ.App
 
 Window {
     id: win
-    width: 1440
-    height: 900
-    minimumWidth: 1180
-    minimumHeight: 720
+    readonly property int frame: 32
+    readonly property int roomWide: shooting ? Number(arg("wide") || 1440) : Screen.desktopAvailableWidth
+    readonly property int roomHigh: shooting ? Number(arg("high") || 900) : Screen.desktopAvailableHeight - frame
+    width: Math.min(1440, roomWide)
+    height: Math.min(900, roomHigh)
+    minimumWidth: Math.min(1180, roomWide)
+    minimumHeight: Math.min(720, roomHigh)
     visible: false
     color: Theme.bg
     title: "SkyEQ — " + Store.cur.name + (Store.dirty ? " •" : "")
@@ -240,7 +243,7 @@ Window {
         { name: "23-preamp-down", run: () => { Store.menuOpen = false; EqPanel.setPreamp(-4) } },
         { name: "24-preamp-lift", run: () => { EqPanel.setPreamp(6) } },
         { name: "25-output-lift", run: () => { Store.menuOpen = true } },
-        { name: "26-trouble", run: () => { Store.menuOpen = false; trouble.what = "System-wide is off. SkyEQ could not write its effect into an output's registry settings. Windows says: Access is denied. (os error 5)" } }
+        { name: "26-trouble", run: () => { Store.menuOpen = false; trouble.what = "System-wide is off: SkyEQ could not write its effect into an output's registry settings. Windows says: Access is denied. (os error 5)" } }
     ]
     function nextShot() {
         planAt++

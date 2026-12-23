@@ -1976,6 +1976,47 @@ panic-safe (R-5). Uninstall restores each output's original effect.
 **4. Not included yet.** Listen and Measure on Windows, picking outputs in SkyEQ on
 Windows, start at login, and a signed APO.
 
+## Card R-17 · Windows sets itself up, every failure is said, and SkyEQ recovers by itself
+
+**Asked for** (D47): Windows still showed "No output"; every failure must be shown with its
+reason; no installer on any system; a full audit; a list of what is missing.
+
+**1. The concept.** You unpack the folder and open SkyEQ. The first time System-wide is on,
+SkyEQ adds its audio effect to Windows by itself, behind one Windows question (Yes or No).
+Whatever keeps it from working is said in a banner: the step, and Windows' own reason.
+
+**2. Why it is done this way.**
+
+- *Where the effect sits.* 1.1 used the endpoint slot, which Windows did not load on the
+  test machines. It is now a **mode effect**, which hears every app mixed together.
+- *A driver's own effects* run first, inside SkyEQ's, in their order. Beside them, SkyEQ
+  was left out on Windows Server 2025 when one of them did not start. SkyEQ leaves out
+  only the one that fails.
+- *The registry.* Windows refuses ordinary administrator writes to an output's effect
+  settings. The set-up uses the backup and restore right, which administrators have.
+- *One question, not none.* Changing audio settings for the whole computer needs an
+  administrator, and only Windows may ask.
+
+**3. Why it is reliable.**
+
+- Every value SkyEQ changes is stored beside it. **Remove from Windows** in the menu gives
+  each output exactly what it had, and 1.1's leftovers are undone.
+- The effect listens for SkyEQ's sign of life. If SkyEQ ends without a word, the sound
+  passes untouched 3 seconds later, with a 20 ms fade.
+- Sound that did not start, or stopped, is started again every 5 seconds: the Windows Audio
+  service, PipeWire, or an output that was being changed.
+- A Bluetooth headset in a call no longer turns System-wide off on the Mac: SkyEQ waits.
+- Only one SkyEQ runs. Opening it again shows the window of the first.
+- A changed sound is kept 2 seconds after the last change, not only on quitting.
+- Every change is tested with a tone through Windows' own audio engine on Windows Server
+  2022 and 2025, and the packaged app is opened there as a person would open it.
+
+**4. Edge over other equalizers.** Nothing to install or configure per output, and a reason
+in plain words when it does not work.
+
+**5. Not included yet.** A signed effect, and everything in
+[the gap list](11_gap_list.md). Not tested on a Windows 10 or 11 PC with a real sound card.
+
 ## Approval log
 
 | Card | Status | Date |
@@ -2012,3 +2053,4 @@ Windows, start at login, and a signed APO.
 | R-14 Louder and fuller on small speakers: Preamp with Lift, Max boost, Bass | **Approved** (D43) | 2026-12-08 |
 | R-15 Bass: a slider of its own that stacks on top of the EQ | **Approved** (D44) | 2026-12-08 |
 | R-16 Windows, part two: system-wide sound through an APO | **Approved** (D45) | 2026-12-09 |
+| R-17 Windows sets itself up, every failure is said, SkyEQ recovers by itself | **Approved** (D47) | 2026-12-23 |

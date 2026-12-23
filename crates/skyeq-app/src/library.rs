@@ -114,17 +114,7 @@ impl Library {
             yours: Vec::new(),
             problems: Vec::new(),
         };
-        let entries = match fs::read_dir(&library.dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return library,
-            Err(e) => {
-                library
-                    .problems
-                    .push(format!("{}: {e}", library.dir.display()));
-                return library;
-            }
-        };
-        for (file, preset) in read_folder(entries) {
+        for (file, preset) in read_folder(&library.dir, &mut library.problems) {
             match preset {
                 Ok(mut preset) => {
                     preset.kind = PresetKind::Yours;
@@ -145,10 +135,7 @@ impl Library {
 
     /// Puts your edits of built-in presets in place of the shipped ones.
     fn read_edits(&mut self) {
-        let Ok(entries) = fs::read_dir(self.dir.join(EDITS)) else {
-            return;
-        };
-        for (file, preset) in read_folder(entries) {
+        for (file, preset) in read_folder(&self.dir.join(EDITS), &mut self.problems) {
             let at = self
                 .shipped
                 .iter()
@@ -542,17 +529,31 @@ pub(crate) fn read(
     })
 }
 
-/// Every preset file listed in `entries`, in name order, each read and
-/// decoded as SkyEQ TOML.
-pub(crate) fn read_folder(entries: fs::ReadDir) -> Vec<(PathBuf, Result<Preset, LibraryError>)> {
-    let mut files: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| is_preset_file(p))
-        .collect();
+/// What `dir` holds, in name order. A folder not made yet holds nothing; one
+/// that cannot be read is said in `problems`.
+pub(crate) fn files_in(dir: &Path, problems: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = match fs::read_dir(dir) {
+        Ok(entries) => entries.filter_map(Result::ok).map(|e| e.path()).collect(),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                problems.push(format!("{}: {e}", dir.display()));
+            }
+            Vec::new()
+        }
+    };
     files.sort();
     files
+}
+
+/// Every preset file in `dir`, as [`files_in`] lists them, each read and
+/// decoded as SkyEQ TOML.
+pub(crate) fn read_folder(
+    dir: &Path,
+    problems: &mut Vec<String>,
+) -> Vec<(PathBuf, Result<Preset, LibraryError>)> {
+    files_in(dir, problems)
         .into_iter()
+        .filter(|p| is_preset_file(p))
         .map(|file| {
             let preset = read(&file, |text| SkyEqToml.decode(text));
             (file, preset)
