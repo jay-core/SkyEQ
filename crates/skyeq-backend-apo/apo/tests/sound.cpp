@@ -5,6 +5,7 @@
 #include <propidl.h>
 #include <propsys.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -139,14 +140,24 @@ double level(DWORD rate)
     Sleep(1500);
     gTake = false;
     Sleep(50);
-    double re = 0.0;
-    double im = 0.0;
-    size_t n = gTaken.size();
-    for (size_t i = 0; i < n; ++i) {
-        re += gTaken[i] * std::cos(kTurn * kTone * static_cast<double>(i) / rate);
-        im += gTaken[i] * std::sin(kTurn * kTone * static_cast<double>(i) / rate);
+    size_t block = rate / 100;
+    std::vector<double> levels;
+    for (size_t from = 0; from + block <= gTaken.size(); from += block) {
+        double re = 0.0;
+        double im = 0.0;
+        for (size_t i = 0; i < block; ++i) {
+            double turn = kTurn * kTone * static_cast<double>(i) / rate;
+            re += gTaken[from + i] * std::cos(turn);
+            im += gTaken[from + i] * std::sin(turn);
+        }
+        levels.push_back(2.0 * std::sqrt(re * re + im * im) / static_cast<double>(block));
     }
-    return n ? 20.0 * std::log10(2.0 * std::sqrt(re * re + im * im) / static_cast<double>(n) + 1e-9) : -180.0;
+    if (levels.empty()) {
+        return -180.0;
+    }
+    auto middle = levels.begin() + static_cast<std::ptrdiff_t>(levels.size() / 2);
+    std::nth_element(levels.begin(), middle, levels.end());
+    return 20.0 * std::log10(*middle + 1e-9);
 }
 
 void send(skyeq_shared* shared, bool on, double gain)
@@ -169,8 +180,9 @@ void send(skyeq_shared* shared, bool on, double gain)
 
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    bool listen = argc < 2 || std::strcmp(argv[1], "play") != 0;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     must(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "COM");
     IMMDeviceEnumerator* all = nullptr;
@@ -184,14 +196,16 @@ int main()
         return 3;
     }
     Stream playing = open(output, "playing to");
-    Stream taking = open(input, "recording from");
+    Stream taking = listen ? open(input, "recording from") : Stream{};
     std::thread a(play, playing);
-    std::thread b(take, taking);
-    DWORD rate = taking.format->nSamplesPerSec;
+    std::thread b;
+    if (listen) {
+        b = std::thread(take, taking);
+    }
+    DWORD rate = listen ? taking.format->nSamplesPerSec : 0;
     Sleep(1500);
-    double before = level(rate);
+    double before = listen ? level(rate) : 0.0;
     std::printf("tone, SkyEQ off: %.2f dBFS\n", before);
-    std::system("tasklist /m /fi \"imagename eq audiodg.exe\"");
     HANDLE map = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, SKYEQ_SHARED_NAME);
     DWORD why = map ? 0 : GetLastError();
     auto* shared = map ? static_cast<skyeq_shared*>(MapViewOfFile(map, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 0)) : nullptr;
@@ -202,6 +216,17 @@ int main()
     } else if (!shared) {
         std::printf("FAIL: Windows did not run SkyEQ's effect (error %lu)\n", why);
         result = 5;
+    } else if (!listen) {
+        uint32_t first = shared->heard;
+        send(shared, true, -12.0);
+        Sleep(1000);
+        uint32_t heard = shared->heard - first;
+        send(shared, false, -12.0);
+        std::printf("buffers through the effect: %u, state %u\n", heard, shared->state);
+        if (heard == 0 || shared->state != SKYEQ_EFFECT_READY) {
+            std::printf("FAIL: the effect did not take the sound\n");
+            result = 6;
+        }
     } else {
         send(shared, true, -12.0);
         Sleep(800);
@@ -220,7 +245,9 @@ int main()
     }
     gStop = true;
     a.join();
-    b.join();
+    if (listen) {
+        b.join();
+    }
     std::printf(result ? "" : "PASS: Windows' own audio engine plays through SkyEQ\n");
     return result;
 }

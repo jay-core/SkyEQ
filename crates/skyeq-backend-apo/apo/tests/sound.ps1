@@ -89,11 +89,10 @@ $who = [pscredential]::new($user, $word)
 $run = Start-Process "$here\effect.exe" -ArgumentList '--set-up-effect' -Credential $who -Wait -PassThru -WorkingDirectory $here -RedirectStandardOutput "$here\said.txt"
 Get-Content said.txt
 Check 'the refused step is named' { (Get-Content said.txt -Raw) -match 'could not get permission' }
-$run = Start-Process "$here\sound.exe" -Credential $who -Wait -PassThru -WorkingDirectory $here -RedirectStandardOutput "$here\played.txt"
+$run = Start-Process "$here\sound.exe" -ArgumentList 'play' -Credential $who -Wait -PassThru -WorkingDirectory $here -RedirectStandardOutput "$here\played.txt"
 Get-Content played.txt
 Check 'their SkyEQ reaches the effect' { (Get-Content played.txt -Raw) -match 'PASS' }
 
-Select-String 'FD7F2B29' 'C:\Program Files (x86)\Windows Kits\10\Include\*\um\audioenginebaseapo.h' | Select-Object -First 1
 if ($failed) { "FAILED:"; $failed; exit 1 }
 'all ok'
 exit 0

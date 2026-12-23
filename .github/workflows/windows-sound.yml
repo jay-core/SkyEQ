@@ -48,6 +48,10 @@ jobs:
           mkdir -p run
           cp target/release/examples/effect.exe target/apo/cmake/Release/{sound.exe,SkyEqApo.dll} run/
 
+      - name: Ways
+        shell: pwsh
+        run: ./crates/skyeq-backend-apo/apo/tests/ways.ps1
+
       - name: Play, record and compare, for every way a driver sets an output up
         shell: pwsh
         run: ./crates/skyeq-backend-apo/apo/tests/sound.ps1

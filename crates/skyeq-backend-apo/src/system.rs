@@ -30,6 +30,9 @@ const TICK: Duration = Duration::from_millis(200);
 /// How long sound may play without reaching the effect before it is said.
 const UNHEARD_FOR: Duration = Duration::from_secs(3);
 
+/// Windows lists no output while its audio service is stopped.
+const STOPPED: &str = "the Windows Audio service is not running";
+
 /// The quietest peak that counts as sound playing.
 const AUDIBLE: f32 = 0.000_1;
 
@@ -316,7 +319,10 @@ impl Worker {
                 "Windows is asking whether SkyEQ may add its audio effect: answer Yes".to_owned(),
             )),
             (Err(code), _) => Some(Verdict::Held(no_audio(*code))),
-            (Ok(_), None) => Some(Verdict::Held("Windows has no output to play to".to_owned())),
+            (Ok(_), None) if service::runs() => {
+                Some(Verdict::Held("Windows has no output to play to".to_owned()))
+            }
+            (Ok(_), None) => Some(Verdict::Held(STOPPED.to_owned())),
             (Ok(_), Some(t)) => Some(self.judge(t)),
         };
         let on = verdict == Some(Verdict::Ready);
@@ -436,6 +442,6 @@ fn no_audio(code: i32) -> String {
             setup::explain(code)
         )
     } else {
-        "the Windows Audio service is not running".to_owned()
+        STOPPED.to_owned()
     }
 }
