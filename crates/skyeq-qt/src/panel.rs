@@ -135,7 +135,7 @@ impl Default for EqPanelRust {
         let model = studio.panel();
         let listen = ListenState::default();
         let status = status_line(&listen, &system, notice.as_deref());
-        let preset_name = presets::preset_label(&Apply::state(studio.session()).sound);
+        let preset_name = presets::preset_label(&Apply::state(studio.session()).sound, &library);
         let mut panel = Self {
             preset_name: QString::from(preset_name.as_str()),
             builtin_count: count(library.builtin().len()),
@@ -275,11 +275,7 @@ impl qobject::EqPanel {
     }
 
     pub(crate) fn set_gain(self: Pin<&mut Self>, i: i32, db: f64) {
-        let command = self
-            .rust()
-            .studio
-            .session()
-            .band_command(index(i), decibels(db));
+        let command = self.rust().studio.band_command(index(i), decibels(db));
         self.run(command);
     }
 
@@ -378,7 +374,7 @@ impl qobject::EqPanel {
             AbSide::A => "A",
             AbSide::B => "B",
         };
-        let preset_name = presets::preset_label(&state.sound);
+        let preset_name = presets::preset_label(&state.sound, &self.rust().library);
         let (can_undo, can_redo) = (session.can_undo(), session.can_redo());
         let panel = self.rust();
         let status = status_line(&panel.listen, &panel.system, panel.notice.as_deref());

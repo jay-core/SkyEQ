@@ -11,10 +11,12 @@ Item {
     signal quit()
     property bool naming: false
     property bool details: false
+    property string removing: ""
     readonly property string existing: naming ? EqPanel.presetNamed(nameInput.text) : ""
 
     function startNaming() {
         Store.menuOpen = true
+        removing = ""
         flick.contentY = 0
         naming = true
         nameInput.text = Store.preset >= 0 ? Store.presets[Store.preset].name : ""
@@ -136,34 +138,54 @@ Item {
                         model: Store.presets.length
                         Rectangle {
                             id: row
-                            readonly property var p: Store.presets[index]
+                            readonly property var p: Store.presets[index] || ({ name: "", kind: "STD", edited: false })
                             readonly property bool on: index === Store.preset
+                            readonly property bool asking: row.p.kind === "USER" && menu.removing === row.p.name
                             x: -8
                             width: presetCol.width + 16
                             height: 36
                             color: pma.containsMouse ? Theme.hover : Theme.alpha(Theme.fg, 0)
                             Behavior on color { ColorAnimation { duration: Theme.fast } }
-                            MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Store.applyPreset(index) }
+                            MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: !row.asking; onClicked: { menu.removing = ""; Store.applyPreset(index) } }
                             Rectangle { x: -6; y: 15; width: 6; height: 6; color: Theme.accent; visible: row.on }
                             Txt {
                                 x: 8; anchors.verticalCenter: parent.verticalCenter
-                                width: (restore.visible ? restore.x : tag.x) - x - 8
+                                width: (row.asking ? sure.x : restore.visible ? restore.x : remove.visible ? remove.x : tag.x) - x - 8
                                 elide: Text.ElideRight
-                                text: row.p.name
+                                text: row.asking ? "Remove “" + row.p.name + "” for good?" : row.p.name
                                 font.weight: row.on ? Font.Medium : Font.Normal
                                 color: row.on ? Theme.fg : Theme.sub
                             }
                             Ul {
                                 id: restore
                                 objectName: "restore_" + index
-                                visible: row.p.edited === true
-                                anchors.right: tag.left; anchors.rightMargin: 12
+                                visible: row.p.edited === true && !row.asking
+                                anchors.right: remove.visible ? remove.left : tag.left; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 kind: "cap"
                                 text: "Restore"
                                 onClicked: EqPanel.restorePreset(row.p.name)
                             }
-                            Tag { id: tag; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: (row.p.kind === "USER" ? "Yours" : "Built-in") + (row.p.edited === true ? " · edited" : ""); ink: row.on ? Theme.fg : Theme.sub }
+                            Ul {
+                                id: remove
+                                objectName: "remove_" + index
+                                visible: row.p.kind === "USER" && !row.asking
+                                anchors.right: tag.left; anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                kind: "cap"
+                                text: "Remove"
+                                onClicked: menu.removing = row.p.name
+                            }
+                            Row {
+                                id: sure
+                                visible: row.asking
+                                anchors.right: parent.right; anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 14
+                                Ul { objectName: "remove_yes"; kind: "cap"; text: "Remove"; onClicked: { menu.removing = ""; EqPanel.removePreset(row.p.name) } }
+                                Ul { objectName: "remove_no"; kind: "cap"; text: "Keep"; onClicked: menu.removing = "" }
+                            }
+                            Tag { id: tag; visible: !row.asking; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: (row.p.kind === "USER" ? "Yours" : "Built-in") + (row.p.edited === true ? " · edited" : ""); ink: row.on ? Theme.fg : Theme.sub }
                         }
                     }
                 }
@@ -183,17 +205,7 @@ Item {
                         BoxBtn { text: Store.systemWide ? "System-wide on" : "System-wide off"; on: Store.systemWide; onClicked: EqPanel.toggleSystemWide() }
                     }
                     Mono { width: parent.width; wrapMode: Text.WordWrap; text: "On: every app plays through SkyEQ. Each output keeps its own sound." }
-                    Item {
-                        width: parent.width; height: 24
-                        Txt { anchors.verticalCenter: parent.verticalCenter; text: "Max boost"; font.pixelSize: 14 }
-                        Row {
-                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 14
-                            Ul { text: "−"; enabled: Store.out.boost > 6; onClicked: EqPanel.setMaxBoost(Store.out.boost - 1) }
-                            Mono { text: "+" + Store.out.boost + " dB" }
-                            Ul { text: "+"; enabled: Store.out.boost < 12; onClicked: EqPanel.setMaxBoost(Store.out.boost + 1) }
-                        }
-                    }
-                    Mono { width: parent.width; wrapMode: Text.WordWrap; text: "Kept for this output, with Preamp and Bass in the bottom bar. Bass stacks on the EQ and never moves its bands." }
+                    Mono { width: parent.width; wrapMode: Text.WordWrap; text: "Preamp and Bass in the bottom bar are kept for this output. Bass stacks on the EQ and never moves its bands." }
                 }
 
                 Column {
@@ -289,7 +301,7 @@ Item {
                         Repeater {
                             model: [
                                 { k: "Peak limiter", v: "−1 dBTP ceiling, true peak" },
-                                { k: "Max boost", v: "+" + Store.out.boost + " dB on this output" },
+                                { k: "Most boost", v: "+12 dB" + (Store.out.spared > 0 ? " · +" + Store.out.sparedBoost + " below " + Store.out.spared + " Hz" : "") },
                                 { k: "Speaker floor", v: Store.out.floor > 0 ? Store.out.floor + " Hz · guarded" : "full range" }
                             ]
                             Item {

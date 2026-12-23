@@ -16,7 +16,7 @@
 use skyeq_core::filter::{Analog, BandSpec, FilterKind, Prototype};
 use skyeq_core::units::{Decibels, Hertz, Q, Unit};
 
-use crate::device::DeviceProfile;
+use crate::device::{DeviceProfile, SPARED_BOOST};
 use crate::preset::Curve;
 use crate::target::Evaluate;
 
@@ -82,7 +82,8 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// The limits for `device`: its maximum boost, and its floor to 16 kHz.
+    /// The limits for `device`: at most [`SPARED_BOOST`] of boost, which a
+    /// correction rarely needs more than, and its floor to 16 kHz.
     /// The floor is the measured one, else its class's typical floor, else
     /// 40 Hz.
     #[must_use]
@@ -92,7 +93,7 @@ impl Limits {
             .map(Unit::get)
             .or_else(|| device.class.typical_floor());
         Self {
-            max_boost: device.max_boost.get(),
+            max_boost: device.max_boost.get().min(SPARED_BOOST.get()),
             low: floor.map_or(LOWEST_HZ, |f| f.max(LOWEST_HZ)),
             high: HIGHEST_HZ,
         }

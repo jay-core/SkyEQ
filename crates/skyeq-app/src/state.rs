@@ -9,6 +9,7 @@
 use skyeq_backend_api::DeviceId;
 use skyeq_core::filter::BandSpec;
 use skyeq_core::units::{Decibels, Unit};
+use skyeq_engine::device::DeviceProfile;
 use skyeq_engine::layout::{Bands, Layout, Region};
 use skyeq_engine::preset::{Curve, Meta, Preset, PresetKind, SCHEMA_VERSION, SimLayers};
 use skyeq_engine::target::{Evaluate, Point};
@@ -112,6 +113,21 @@ impl Sound {
         (0..layout.count())
             .filter_map(|i| layout.band(i))
             .map(|b| self.curve.db_at(b.center))
+            .collect()
+    }
+
+    /// The gain of each band of `layout` as `device` plays it: what the
+    /// curve asks for, held to the boost the device allows there with this
+    /// sound's preamp (card R-18). The sound keeps its own values, for an
+    /// output that allows them.
+    #[must_use]
+    pub fn played_gains(&self, layout: Layout, device: &DeviceProfile) -> Vec<f64> {
+        (0..layout.count())
+            .filter_map(|i| layout.band(i))
+            .map(|b| {
+                let most = device.most_at(b.center) - self.preamp.get();
+                self.curve.db_at(b.center).min(most)
+            })
             .collect()
     }
 }

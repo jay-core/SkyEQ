@@ -2017,6 +2017,46 @@ in plain words when it does not work.
 **5. Not included yet.** A signed effect, and everything in
 [the gap list](11_gap_list.md). Not tested on a Windows 10 or 11 PC with a real sound card.
 
+## Card R-18 · Every slider works up to +12 dB, and your presets can be removed
+
+**1. What.**
+
+- **Sliders reach +12 dB and work all the way**, on every output. Until now an output
+  allowed +6 dB unless you raised its Max boost. A slider past that turned **the whole
+  sound** down by the rest: 5.5 dB for one slider at +12.
+- **Max boost is gone** (it was R-14's). There is nothing to find and raise.
+- **The low bass of a speaker is spared.** Below 150 Hz on a laptop's speakers, 80 Hz on
+  a sound bar or an output SkyEQ does not know, and 50 Hz on desktop speakers, the sliders
+  stop at +6 dB, as before. The panel marks the area. Headphones have none.
+- **A preset past the limit is held, band by band**, on the output that has the limit. The
+  rest keeps its level, and the preset keeps its own values for outputs that allow them.
+- **Parametric** filters add up, so their sum can still pass the limit. SkyEQ then turns
+  the sound down, as before, and the panel says by how much.
+- **Remove** beside each of your presets, in the menu. It asks once, then deletes the file
+  and its kept original. Built-in presets have no Remove. If you are hearing the preset, its
+  sound plays on, unsaved.
+
+**2. Why.** Asked for: "why the EQ dial is given above 6 when nothing above that works…
+sound becomes lesser", "if you provide higher range than current EQ apps, it better work",
+"I hope you do not [damage] the speakers", and "provide option to remove the existing user
+saved preset (not the ones already available)".
+
+**3. Safe for the speaker.**
+
+- Protect is unchanged and always last. No slider sends a peak above −1 dBTP, which any
+  loud song already reaches, and the long-term guard still limits the average level.
+- A small speaker cannot play the lowest notes; a boost there only moves its cone further.
+  That is the part that stays at +6 dB.
+- A measured correction is still held to +6 dB.
+
+**4. Measured.** Noise with a drum beat, 90 seconds, at −18, −12 and −9 dBFS, with five
+groups of sliders raised (15 cases): never quieter than flat. The test `louder.rs` keeps it
+so on loud noise, for 24 cases: at worst −0.02 dB, and no sample passes −1 dBFS.
+
+**5. Not included yet.** On music already at full level, a big bass boost leaves the limiter
+no room: the bass grows, but on each beat the rest dips (item 34 in
+[the gap list](11_gap_list.md)).
+
 ## Approval log
 
 | Card | Status | Date |
@@ -2054,3 +2094,4 @@ in plain words when it does not work.
 | R-15 Bass: a slider of its own that stacks on top of the EQ | **Approved** (D44) | 2026-12-08 |
 | R-16 Windows, part two: system-wide sound through an APO | **Approved** (D45) | 2026-12-09 |
 | R-17 Windows sets itself up, every failure is said, SkyEQ recovers by itself | **Approved** (D47) | 2026-12-23 |
+| R-18 Every slider works up to +12 dB, and your presets can be removed | **Asked for** (D48); replaces R-14's Max boost | 2026-12-23 |

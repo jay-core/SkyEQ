@@ -4,7 +4,7 @@ PanelFrame {
     id: ed
     showColumns: false
     labelLeft: Store.bypassed ? "Response · bypassed" : "Response · " + Store.nodes.length + " filters · exact"
-    labelRight: "Range ±" + Store.range + " dB · log axis · double-click to add"
+    labelRight: Store.turnedDown > 0 ? "The filters add up past the most boost · whole sound " + Store.fmtDb(-Store.turnedDown, 1) + " dB" : "Range ±" + Store.range + " dB · log axis · double-click to add"
 
     Canvas {
         id: parts

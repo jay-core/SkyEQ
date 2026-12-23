@@ -12,6 +12,9 @@
 //! between. Your edit of a built-in preset is a file in `built-in/`; the
 //! original of one of yours is a copy in `originals/`, under the same file
 //! name. Restoring removes the edit, or moves the original back.
+//!
+//! One of yours can be removed, its original with it (card R-18). A built-in
+//! preset cannot.
 
 use core::fmt;
 use std::fs;
@@ -353,11 +356,7 @@ impl Library {
             }
             let shipped = self.shipped.get(i).cloned().ok_or_else(none)?;
             let edit = self.edit_file(&shipped.name);
-            match fs::remove_file(&edit) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(LibraryError::Io { file: edit, error }),
-            }
+            remove_file(&edit)?;
             if let Some(slot) = self.builtin.get_mut(i) {
                 *slot = shipped.clone();
             }
@@ -386,6 +385,33 @@ impl Library {
         }
         self.sort();
         Ok(preset)
+    }
+
+    /// Removes your preset called `name` and its original for good.
+    ///
+    /// # Errors
+    /// [`LibraryError::Name`] if none of yours is called so (a built-in
+    /// preset stays), [`LibraryError::Io`] if a file cannot be removed (the
+    /// preset then stays).
+    pub fn remove(&mut self, name: &str) -> Result<Preset, LibraryError> {
+        let refuse = || {
+            LibraryError::Name(format!(
+                "\"{}\" is not one of your presets; only those can be removed",
+                name.trim()
+            ))
+        };
+        let i = self
+            .yours
+            .iter()
+            .position(|s| same_name(&s.preset.name, name))
+            .ok_or_else(refuse)?;
+        let slot = self.yours.get_mut(i).ok_or_else(refuse)?;
+        if let Some(original) = &slot.original {
+            remove_file(original)?;
+            slot.original = None;
+        }
+        remove_file(&slot.file)?;
+        Ok(self.yours.remove(i).preset)
     }
 
     /// The file of your edit of the built-in preset `name`.
@@ -485,6 +511,17 @@ fn stem(name: &str) -> String {
         stem.push('_');
     }
     stem
+}
+
+/// Removes `file`; one that is already gone is fine.
+fn remove_file(file: &Path) -> Result<(), LibraryError> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(LibraryError::Io {
+            file: file.to_owned(),
+            error,
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// `preset` as a SkyEQ TOML file.
@@ -711,6 +748,32 @@ mod tests {
         // Overwriting again keeps the restored sound as the original.
         lib.overwrite(&bass(), "Mine").unwrap();
         assert_eq!(lib.restore("Mine").unwrap().curve, vocal().curve);
+    }
+
+    #[test]
+    fn only_yours_can_be_removed_and_for_good() {
+        let folder = TestFolder::new("library-remove");
+        let dir = folder.0.join("presets");
+        let mut lib = Library::open(dir.clone());
+        lib.save_as(&vocal(), "Mine").unwrap();
+        lib.save_as(&vocal(), "Other").unwrap();
+        lib.overwrite(&bass(), "Mine").unwrap();
+        lib.overwrite(&bass(), "Flat").unwrap();
+        for not_yours in ["Flat", "Loudness", "Nothing"] {
+            assert!(matches!(lib.remove(not_yours), Err(LibraryError::Name(_))));
+        }
+        assert!(lib.edited("Flat"), "your edit of a built-in one stays");
+        assert_eq!(lib.remove(" mine ").unwrap().name, "Mine");
+        let names = |lib: &Library| -> Vec<String> {
+            lib.yours().iter().map(|s| s.preset.name.clone()).collect()
+        };
+        assert_eq!(names(&lib), ["Other"]);
+        let reopened = Library::open(dir.clone());
+        assert_eq!(names(&reopened), ["Other"]);
+        assert_eq!(reopened.problems, Vec::<String>::new());
+        assert_eq!(fs::read_dir(dir.join(ORIGINALS)).unwrap().count(), 0);
+        let again = lib.save_as(&vocal(), "Mine").unwrap();
+        assert!(again.original.is_none(), "the name is free again");
     }
 
     #[test]

@@ -45,11 +45,19 @@ pub(crate) fn open_library() -> (Library, Option<String>) {
     (library, note)
 }
 
+/// The preset or simulation `sound` came from, while there is one: a preset
+/// you removed leaves its sound playing, without a name.
+pub(crate) fn origin<'a>(sound: &'a Sound, library: &Library) -> Option<&'a str> {
+    sound.preset.as_deref().filter(|name| {
+        library.named(name).is_some() || library.simulations().iter().any(|p| p.name == *name)
+    })
+}
+
 /// The header's preset name: the preset's name, followed by " •" once you
 /// change the sound.
-pub(crate) fn preset_label(sound: &Sound) -> String {
-    match (&sound.preset, sound.modified) {
-        (Some(name), false) => name.clone(),
+pub(crate) fn preset_label(sound: &Sound, library: &Library) -> String {
+    match (origin(sound, library), sound.modified) {
+        (Some(name), false) => name.to_owned(),
         (Some(name), true) => format!("{name} •"),
         (None, _) => "No preset".to_owned(),
     }
@@ -177,6 +185,16 @@ impl qobject::EqPanel {
         }
     }
 
+    /// Removes your preset called `name` for good. Its sound goes on playing
+    /// if it is the one you hear, without a name.
+    pub(crate) fn remove_preset(mut self: Pin<&mut Self>, name: &QString) {
+        let removed = self.as_mut().rust_mut().library.remove(&String::from(name));
+        match removed {
+            Ok(preset) => self.note(format!("Removed \"{}\"", preset.name)),
+            Err(e) => self.tell(&e),
+        }
+    }
+
     /// Reads a preset file, keeps it as one of yours, and loads it.
     pub(crate) fn import_preset(mut self: Pin<&mut Self>, url: &QUrl) {
         let path = match local_path(url) {
@@ -250,12 +268,16 @@ mod tests {
 
     #[test]
     fn the_header_marks_a_changed_preset() {
+        let library = Library::open(PathBuf::from("no-such-folder"));
+        let label = |sound: &Sound| preset_label(sound, &library);
         let mut sound = Sound::flat(Layout::Bands31);
-        assert_eq!(preset_label(&sound), "No preset");
+        assert_eq!(label(&sound), "No preset");
         sound.preset = Some("Loudness".to_owned());
-        assert_eq!(preset_label(&sound), "Loudness");
+        assert_eq!(label(&sound), "Loudness");
         sound.modified = true;
-        assert_eq!(preset_label(&sound), "Loudness •");
+        assert_eq!(label(&sound), "Loudness •");
+        sound.preset = Some("One I removed".to_owned());
+        assert_eq!(label(&sound), "No preset");
     }
 
     #[test]

@@ -563,11 +563,20 @@ impl Session {
     /// amount (one log line, one undo).
     #[must_use]
     pub fn band_command(&self, band: usize, gain: Decibels) -> Command {
+        let gains = self
+            .state
+            .editor
+            .layout()
+            .map_or_else(Vec::new, |layout| self.state.sound.graphic_gains(layout));
+        self.band_command_from(&gains, band, gain)
+    }
+
+    /// As [`Self::band_command`], for bands that stand at `gains`.
+    pub(crate) fn band_command_from(&self, gains: &[f64], band: usize, gain: Decibels) -> Command {
         let alone = Command::SetGain { band, gain };
         let Some(layout) = self.state.editor.layout() else {
             return alone;
         };
-        let gains = self.state.sound.graphic_gains(layout);
         let (Some(region), Some(moved), Some(&was)) =
             (self.view.linked, layout.band(band), gains.get(band))
         else {

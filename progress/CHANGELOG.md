@@ -3,6 +3,26 @@
 One entry per app version (card R-1). Each entry says what you can try, what is measured,
 and what is not there yet. Run it with `tools/run.sh`.
 
+## SkyEQ 1.2 · R-18 Every slider works up to +12 dB (2026-12-23, card R-18, D48)
+
+**Why a slider above +6 made everything quieter.** Each output had a Max boost of +6 dB. A
+slider past it turned the whole sound down by the rest: 2.7 dB at +9, 5.5 dB at +12.
+
+- **Sliders work up to +12 dB** on every output, and the Max boost setting is gone.
+- **A speaker's low bass stays at +6 dB**: below 150 Hz on a laptop, 80 Hz on a sound bar
+  or an unknown output, 50 Hz on desktop speakers. The panel marks it.
+- **Presets past the limit** no longer turn the sound down: only the bands past it are held.
+- **Parametric** says when its filters add up past the limit, and by how much it turns the
+  sound down.
+- **Remove** in the menu deletes a preset of yours, after asking once.
+
+**Measured.** In all 15 combinations of music level and sliders tried over 90 seconds, a
+raised slider never made the music quieter. A test (`louder.rs`) repeats this on loud music
+for 24 combinations: at worst −0.02 dB, and no sample passes −1 dBFS.
+
+**Not there yet.** On music already at full level, the rest dips on each beat when the bass
+is raised a lot.
+
 ## SkyEQ 1.2 · R-17 Windows sets itself up, and SkyEQ recovers by itself (2026-12-23, card R-17, D47)
 
 **Why Windows was silent.** 1.1 attached its effect where Windows did not load it (the

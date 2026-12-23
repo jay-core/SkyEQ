@@ -8,8 +8,9 @@ use skyeq_backend_api::DeviceInfo;
 use skyeq_core::filter::FilterKind;
 use skyeq_core::processor::Report;
 use skyeq_core::units::{Dbfs, Decibels, Hertz, Percent, Q, SampleRate, Unit};
+use skyeq_engine::device::DeviceProfile;
 use skyeq_engine::layout::Region;
-use skyeq_engine::preset::PresetKind;
+use skyeq_engine::preset::{Curve, PresetKind};
 use skyeq_engine::solver::{GRID_POINTS, Solution};
 
 use crate::command::{Editor, Macro, MacroValue, Module};
@@ -24,6 +25,10 @@ pub struct LiveInputs {
     pub report: Option<Report<2>>,
     /// Output devices now present.
     pub devices: Vec<DeviceInfo>,
+    /// The output playing, if it limits the boost (card R-18).
+    pub profile: Option<DeviceProfile>,
+    /// How far the whole sound is turned down for the filters' boost, dB.
+    pub turned_down: f64,
 }
 
 /// One graphic band on the panel.
@@ -37,7 +42,7 @@ pub struct BandRow {
     pub label: &'static str,
     /// Region (colour).
     pub region: Region,
-    /// What you set.
+    /// What you set, held to the boost the output allows there.
     pub gain: Decibels,
     /// What the solver gave the band.
     pub solved: Decibels,
@@ -62,6 +67,9 @@ pub struct EqPanelModel {
     pub range: Decibels,
     /// Bypassed: the curve greys and the panel says so.
     pub bypassed: bool,
+    /// How far the whole sound is turned down because the filters add up to
+    /// more boost than the output allows (card R-18).
+    pub turned_down: Decibels,
 }
 
 /// One label on the frequency axis (UI-1: shown when bands are ≥ 38 px wide).
@@ -274,7 +282,10 @@ impl Project<EqPanelModel> for crate::session::Session {
         let view = self.view_state();
         let solution = live.solution.as_ref();
         let bands: Vec<BandRow> = state.editor.layout().map_or_else(Vec::new, |layout| {
-            let gains = state.sound.graphic_gains(layout);
+            let gains = live.profile.as_ref().map_or_else(
+                || state.sound.graphic_gains(layout),
+                |device| state.sound.played_gains(layout, device),
+            );
             (0..layout.count())
                 .filter_map(|i| layout.band(i))
                 .map(|b| {
@@ -295,7 +306,15 @@ impl Project<EqPanelModel> for crate::session::Session {
                 })
                 .collect()
         });
-        let wide = bands.iter().any(|b| b.gain.get().abs() > NARROW_RANGE);
+        let filters = match (&state.sound.curve, state.editor.layout()) {
+            (Curve::Parametric(list), None) => list.as_slice(),
+            _ => &[],
+        };
+        let wide = bands
+            .iter()
+            .map(|b| b.gain)
+            .chain(filters.iter().map(|f| f.gain))
+            .any(|gain| gain.get().abs() > NARROW_RANGE);
         let range = if wide {
             2.0 * NARROW_RANGE
         } else {
@@ -308,6 +327,7 @@ impl Project<EqPanelModel> for crate::session::Session {
             accuracy: solution.map_or(Decibels::ZERO, |s| s.max_error),
             range: Decibels::try_new(range).unwrap_or(Decibels::ZERO),
             bypassed: state.bypass,
+            turned_down: Decibels::try_new(live.turned_down).unwrap_or(Decibels::ZERO),
         }
     }
 }

@@ -5,18 +5,17 @@
 //! device healthy).
 
 use skyeq_core::protect::{
-    Configure, ProtectSettings, UNKNOWN_LONG_TERM_LEVEL, UNKNOWN_LONG_TERM_WINDOW,
+    Configure, MAX_BOOST_LIMIT, ProtectSettings, UNKNOWN_LONG_TERM_LEVEL, UNKNOWN_LONG_TERM_WINDOW,
     UNKNOWN_MAX_BOOST,
 };
-use skyeq_core::units::{Dbfs, Decibels, Hertz, Seconds, UnitError};
+use skyeq_core::units::{Dbfs, Decibels, Hertz, Seconds, Unit, UnitError};
 
 use crate::preset::Curve;
 
 /// Broad device classes, each with safe defaults when nothing more is known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeviceClass {
-    /// Built-in laptop or tablet speakers (small drivers: floor ~150 Hz,
-    /// +6 dB maximum boost).
+    /// Built-in laptop or tablet speakers (small drivers: floor ~150 Hz).
     LaptopSpeakers,
     /// Over-ear or on-ear headphones.
     Headphones,
@@ -44,6 +43,17 @@ impl DeviceClass {
             Self::SoundBar => Some(80.0),
             Self::Speakers => Some(50.0),
             Self::Headphones | Self::Earbuds | Self::Unknown => None,
+        }
+    }
+
+    /// Where the bass is spared: below this, in Hz, a speaker of this class
+    /// plays little and its cone moves far, so a boost there strains it for
+    /// no sound (card R-18). An output that is not known counts as a small
+    /// one; headphones need none.
+    const fn spared_below(self) -> Option<f64> {
+        match self {
+            Self::Unknown => Some(80.0),
+            _ => self.typical_floor(),
         }
     }
 
@@ -78,6 +88,35 @@ pub struct DeviceProfile {
     pub bass: Decibels,
 }
 
+/// The most boost where the bass is spared (card R-18).
+pub const SPARED_BOOST: Decibels = UNKNOWN_MAX_BOOST;
+
+impl DeviceProfile {
+    /// Where the bass is spared: below this, in Hz, the most boost is
+    /// [`SPARED_BOOST`]. The measured floor, else the class's.
+    #[must_use]
+    pub fn spared_below(&self) -> Option<f64> {
+        self.floor
+            .map(Unit::get)
+            .or_else(|| self.class.spared_below())
+    }
+
+    /// The most boost a curve may have at `freq` on this device, in dB
+    /// (card R-18): [`SPARED_BOOST`] up to the last third-octave centre where
+    /// the bass is spared, all of it from the next centre on, and a straight
+    /// line between them, so the limit is a curve that bands can follow.
+    #[must_use]
+    pub fn most_at(&self, freq: Hertz) -> f64 {
+        let most = self.max_boost.get();
+        let thirds = |hz: f64| 10.0 * libm::log10(hz / 1_000.0);
+        self.spared_below().map_or(most, |below| {
+            let low = most.min(SPARED_BOOST.get());
+            let up = (thirds(freq.get()) - libm::floor(thirds(below))).clamp(0.0, 1.0);
+            low + (most - low) * up
+        })
+    }
+}
+
 /// Turning a profile into Protect's settings.
 pub trait ToProtect {
     /// The bounded settings.
@@ -106,16 +145,16 @@ impl ToProtect for DeviceProfile {
 }
 
 impl ClassDefaults for DeviceProfile {
-    /// Every class gets the unknown device's values for now (no floor,
-    /// +6 dB, −10 dBFS over 60 s): the safest settings that still let every
-    /// device play. Class-specific values arrive with the device database
-    /// (phase P4), each with its own measurement.
+    /// Every class gets no floor guard, up to +12 dB of boost (+6 dB where
+    /// [`DeviceProfile::spared_below`] says, card R-18) and −10 dBFS over
+    /// 60 s. Class-specific values arrive with the device database (phase
+    /// P4), each with its own measurement.
     fn defaults(class: DeviceClass, name: &str) -> DeviceProfile {
         DeviceProfile {
             name: name.to_owned(),
             class,
             floor: None,
-            max_boost: UNKNOWN_MAX_BOOST,
+            max_boost: MAX_BOOST_LIMIT,
             long_term_level: UNKNOWN_LONG_TERM_LEVEL,
             long_term_window: UNKNOWN_LONG_TERM_WINDOW,
             correction: None,
@@ -128,13 +167,27 @@ impl ClassDefaults for DeviceProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skyeq_core::units::Unit;
 
     #[test]
     fn defaults_are_valid_and_out_of_range_values_are_refused() {
         let mut p = DeviceProfile::defaults(DeviceClass::Unknown, "test");
-        assert_eq!(p.protect(), Ok(ProtectSettings::unknown_device()));
+        assert!(p.protect().is_ok());
         p.max_boost = Decibels::try_new(20.0).unwrap();
         assert!(p.protect().is_err());
+    }
+
+    #[test]
+    fn only_the_bass_of_a_speaker_is_spared() {
+        let most = |class, hz: f64| {
+            DeviceProfile::defaults(class, "test").most_at(Hertz::try_new(hz).unwrap())
+        };
+        assert_eq!(most(DeviceClass::LaptopSpeakers, 100.0), 6.0);
+        assert_eq!(most(DeviceClass::LaptopSpeakers, 160.0), 12.0);
+        assert_eq!(most(DeviceClass::Unknown, 63.0), 6.0);
+        assert_eq!(most(DeviceClass::Unknown, 100.0), 12.0);
+        assert_eq!(most(DeviceClass::Headphones, 20.0), 12.0);
+        let mut measured = DeviceProfile::defaults(DeviceClass::Headphones, "test");
+        measured.floor = Some(Hertz::try_new(200.0).unwrap());
+        assert_eq!(measured.most_at(Hertz::try_new(180.0).unwrap()), 6.0);
     }
 }

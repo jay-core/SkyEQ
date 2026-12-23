@@ -93,6 +93,21 @@ Rectangle {
         }
     }
 
+    Item {
+        id: sparedZone
+        visible: Store.out.spared > 0 && frame.mode === "eq" && frame.range > Store.out.sparedBoost
+        y: frame.padTop
+        width: Math.max(0, frame.xOfF(Math.max(1, Store.out.spared)))
+        height: frame.yOf(Store.out.sparedBoost) - frame.padTop
+        Hatch { anchors.fill: parent; ink: "#FFFFFF"; gap: 7; opacity: 0.35 }
+        Mono {
+            x: 28; y: 8
+            text: "+" + Store.out.sparedBoost + " dB at most below " + Store.out.spared + " Hz"
+            color: "#FFFFFF"
+            Rectangle { z: -1; anchors.fill: parent; anchors.margins: -4; color: Theme.media }
+        }
+    }
+
     Canvas {
         id: analyzer
         anchors.fill: parent

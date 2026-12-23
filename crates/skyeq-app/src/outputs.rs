@@ -9,15 +9,16 @@
 //!
 //! Beside it, `<hash>.output-settings` (TOML, not read as a preset) keeps
 //! what you set for the output
-//! itself (cards R-14, R-15): its Lift, Max boost and Bass.
+//! itself (cards R-14, R-15): its Lift and Bass.
 //!
 //! ```toml
 //! schema_version = 1
 //! output = "BuiltInSpeakerDevice"
 //! lift_db = 6.0
-//! max_boost_db = 9.0
 //! bass_db = 5.0
 //! ```
+//!
+//! `max_boost_db`, which SkyEQ 1.1 wrote, is read and not used (card R-18).
 //!
 //! Files are written atomically, like presets. A file that cannot be read is
 //! reported and left alone. OS-agnostic: the backend says which output
@@ -30,7 +31,6 @@ use std::path::{Path, PathBuf};
 use skyeq_backend_api::DeviceKind;
 use skyeq_core::bass_boost::BASS_MAX;
 use skyeq_core::lift::LIFT_MAX;
-use skyeq_core::protect::{MAX_BOOST_LIMIT, UNKNOWN_MAX_BOOST};
 use skyeq_core::units::{Decibels, Unit};
 use skyeq_engine::codec::{PresetCodec, SkyEqToml};
 use skyeq_engine::device::{DeviceClass, DeviceProfile};
@@ -58,8 +58,6 @@ const LEGACY_BASS_ON: f64 = 5.0;
 pub struct OutputSettings {
     /// Lift, the Preamp dial's upper half: 0 to +12 dB.
     pub lift: Decibels,
-    /// The most boost Protect allows: +6 to +12 dB.
-    pub max_boost: Decibels,
     /// Bass, 0 to 10 dB (card R-15).
     pub bass: Decibels,
 }
@@ -68,7 +66,6 @@ impl Default for OutputSettings {
     fn default() -> Self {
         Self {
             lift: Decibels::ZERO,
-            max_boost: UNKNOWN_MAX_BOOST,
             bass: Decibels::ZERO,
         }
     }
@@ -83,11 +80,6 @@ impl OutputSettings {
         };
         Self {
             lift: hold(self.lift, 0.0, LIFT_MAX.get()),
-            max_boost: hold(
-                self.max_boost,
-                UNKNOWN_MAX_BOOST.get(),
-                MAX_BOOST_LIMIT.get(),
-            ),
             bass: hold(self.bass, 0.0, BASS_MAX.get()),
         }
     }
@@ -95,7 +87,6 @@ impl OutputSettings {
     /// Puts these settings on `device`.
     pub const fn apply(self, device: &mut DeviceProfile) {
         device.lift = self.lift;
-        device.max_boost = self.max_boost;
         device.bass = self.bass;
     }
 }
@@ -190,9 +181,8 @@ impl Outputs {
         let name = format!("{:016x}{SETTINGS_FILE}", fnv1a(output));
         let text = format!(
             "# SkyEQ: what you set for one output\nschema_version = {SETTINGS_SCHEMA}\n\
-             output = {output:?}\nlift_db = {:?}\nmax_boost_db = {:?}\nbass_db = {:?}\n",
+             output = {output:?}\nlift_db = {:?}\nbass_db = {:?}\n",
             settings.lift.get(),
-            settings.max_boost.get(),
             settings.bass.get(),
         );
         write_atomic(&self.dir.join(name), &text)
@@ -247,10 +237,7 @@ fn parse_settings(text: &str) -> Result<(String, OutputSettings), String> {
             ("schema_version", toml::Value::Integer(v)) => version = Some(*v),
             ("output", toml::Value::String(id)) => output = Some(id.clone()),
             ("lift_db", v) => settings.lift = decibels(key, v, 0.0, LIFT_MAX.get())?,
-            ("max_boost_db", v) => {
-                settings.max_boost =
-                    decibels(key, v, UNKNOWN_MAX_BOOST.get(), MAX_BOOST_LIMIT.get())?;
-            }
+            ("max_boost_db", _) => {}
             ("bass_db", v) => settings.bass = decibels(key, v, 0.0, BASS_MAX.get())?,
             ("bass", toml::Value::Boolean(on)) => {
                 settings.bass = Decibels::try_new(if *on { LEGACY_BASS_ON } else { 0.0 })
@@ -340,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn each_output_keeps_its_lift_boost_and_bass() {
+    fn each_output_keeps_its_lift_and_bass() {
         let dir = std::env::temp_dir().join(format!("skyeq-out-set-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -348,14 +335,12 @@ mod tests {
         assert_eq!(outputs.settings("speakers"), OutputSettings::default());
         let mine = OutputSettings {
             lift: Decibels::try_new(6.5).unwrap(),
-            max_boost: Decibels::try_new(20.0).unwrap(),
             bass: Decibels::try_new(7.0).unwrap(),
         };
         outputs.set_settings("speakers", mine).unwrap();
         let reopened = Outputs::open(dir.clone());
         let back = reopened.settings("speakers");
         assert_eq!(back.lift.get(), 6.5);
-        assert_eq!(back.max_boost.get(), 12.0, "held to Protect's limit");
         assert_eq!(back.bass.get(), 7.0);
         assert_eq!(reopened.settings("headphones"), OutputSettings::default());
         assert!(reopened.problems.is_empty(), "{:?}", reopened.problems);
@@ -364,10 +349,7 @@ mod tests {
             "x",
         );
         back.apply(&mut device);
-        assert_eq!(
-            (device.lift, device.max_boost, device.bass),
-            (back.lift, back.max_boost, back.bass)
-        );
+        assert_eq!((device.lift, device.bass), (back.lift, back.bass));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -378,8 +360,9 @@ mod tests {
         assert!(parse_settings("schema_version = 2\noutput = \"x\"").is_err());
         assert!(parse_settings("schema_version = 1").is_err());
         let (id, s) =
-            parse_settings("schema_version = 1\noutput = \"x\"\nmax_boost_db = 9").unwrap();
-        assert_eq!((id.as_str(), s.max_boost.get()), ("x", 9.0));
+            parse_settings("schema_version = 1\noutput = \"x\"\nmax_boost_db = 9\nbass_db = 4")
+                .unwrap();
+        assert_eq!((id.as_str(), s.bass.get()), ("x", 4.0), "SkyEQ 1.1's file");
     }
 
     #[test]

@@ -78,7 +78,7 @@ live system output. Offline tools (spectral editing, healing, multitrack) do not
 |---|---|---|
 | True-peak limiter (−1 dBTP ceiling) | clipping, harsh peaks | fixed look-ahead, fixed latency |
 | Speaker floor guard | small drivers over-excursing on deep bass | a protective high-pass at the device floor; the missing bass is rendered as virtual bass |
-| Maximum boost per device | overdriving amplifiers and drivers | e.g. +6 dB on laptop speakers, +10 dB on headphones (docs/04 §4) |
+| Maximum boost per device | overdriving amplifiers and drivers | +12 dB; +6 dB below what a speaker plays, e.g. 150 Hz on a laptop (card R-18) |
 | Long-term level guard | voice-coil heating on tiny speakers | a slow RMS limiter (seconds to minutes), shown as "% of safe" |
 | Subsonic and DC blocker | inaudible energy wasting excursion | a fixed high-pass below 15–20 Hz |
 | Click-free switching | pops on enable, bypass, preset change, device change | fixed crossfades and start/stop ramps |

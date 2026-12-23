@@ -138,7 +138,7 @@ fn nothing_is_chased_below_the_floor() {
     device.max_boost = Decibels::try_new(12.0).unwrap();
     let limits = Limits::of(&device);
     assert!((limits.low - 150.0).abs() < 1e-9);
-    assert!((limits.max_boost - 12.0).abs() < 1e-9);
+    assert!((limits.max_boost - 6.0).abs() < 1e-9);
     let rolls_off = [spec(HighPass, 150.0, 0.0, 0.707)];
     let fix = correction(&measured(&rolls_off, 0.0), &flat(), &limits).unwrap();
     for f in points().into_iter().filter(|&f| f <= 75.0) {

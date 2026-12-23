@@ -41,12 +41,14 @@ QtObject {
     readonly property var achieved: v.curve
     readonly property real accuracy: v.accuracy
     readonly property real range: v.range
+    readonly property real turnedDown: v.turnedDown || 0
     readonly property bool bypassed: v.bypass
     readonly property string ab: v.side
     readonly property bool dirty: v.preset.modified
     readonly property var presets: v.presets
     readonly property int preset: v.preset.index === null || v.preset.index === undefined ? -1 : v.preset.index
-    readonly property var cur: ({ name: v.preset.name, kind: preset >= 0 ? presets[preset].kind : "STD", edited: preset >= 0 && presets[preset].edited === true })
+    readonly property var picked: presets[preset] || ({ kind: "STD", edited: false })
+    readonly property var cur: ({ name: v.preset.name, kind: picked.kind, edited: picked.edited === true })
     readonly property string version: (v.version || "").split(".").slice(0, 2).join(".")
     readonly property string system: Qt.platform.os === "windows" ? "Windows" : Qt.platform.os === "osx" || Qt.platform.os === "macos" ? "macOS" : "Linux"
     readonly property var sims: JSON.parse(EqPanel.simulations)
@@ -77,7 +79,7 @@ QtObject {
     ]
     readonly property var macros: v.macros.map((m, i) => Object.assign({}, macroInfo[i], { name: m.name, v: m.v, ready: m.ready }))
 
-    readonly property var out: ({ name: v.output.length > 0 ? v.output : "No output", floor: 0, boost: v.maxBoost, bass: v.bass || 0, bassFloor: v.bassFloor || 0 })
+    readonly property var out: ({ name: v.output.length > 0 ? v.output : "No output", floor: 0, spared: v.spared || 0, sparedBoost: v.sparedBoost, bass: v.bass || 0, bassFloor: v.bassFloor || 0 })
     readonly property var outputs: v.outputs || []
     function chooseOutput(id) { EqPanel.chooseOutput(id); outputsOpen = false }
     readonly property bool systemWide: v.systemWide
@@ -135,7 +137,7 @@ QtObject {
         switch (k) {
         case "preamp": return fmtDb(preamp) + " dB"
         case "eq": return layout === "param" ? nodes.length + " filters" : layout === "simple" ? "4 macros on 31 bands" : centers.length + " bands"
-        case "protect": return "−1 dBTP · boost ceiling +" + out.boost + " dB · always on"
+        case "protect": return "−1 dBTP peak limiter · always on"
         case "bass": return chainLayers.bass || "off · a simulation turns it on"
         case "dyn": return chainLayers.dyn || "off · a simulation turns it on"
         case "stereo": return chainLayers.stereo || "off · a simulation turns it on"

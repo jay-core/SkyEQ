@@ -188,6 +188,13 @@ impl<const N: usize> ParamSnapshot<N> {
 }
 
 impl<const N: usize> ParamSnapshot<N> {
+    /// The gain (≤ 1) that holds the curve's highest point at the device's
+    /// maximum boost: 1 where nothing is turned down for it.
+    #[must_use]
+    pub const fn ceiling(&self) -> LinearGain {
+        self.ceiling
+    }
+
     /// The draft this snapshot was sealed from.
     #[must_use]
     pub const fn draft(&self) -> &Draft<N> {

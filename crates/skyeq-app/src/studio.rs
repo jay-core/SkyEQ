@@ -12,11 +12,11 @@ use std::time::SystemTime;
 
 use skyeq_core::filter::{BandSpec, FilterKind};
 use skyeq_core::params::{Draft, ParamSnapshot, Transition};
-use skyeq_core::units::{Decibels, SampleRate, Unit};
+use skyeq_core::units::{Decibels, Hertz, SampleRate, Unit};
 use skyeq_engine::device::DeviceProfile;
 use skyeq_engine::layout::Bands;
 use skyeq_engine::preset::Curve;
-use skyeq_engine::render::{Job, Render, RenderError, Renderer};
+use skyeq_engine::render::{Job, Render, RenderError, Rendered, Renderer};
 use skyeq_engine::solver::{GraphicSolver, Solution};
 
 use crate::command::{Command, CommandError, Editor};
@@ -47,6 +47,8 @@ pub struct Studio<S: GraphicSolver> {
     rate: SampleRate,
     /// The latest render's solution.
     solution: Option<Solution>,
+    /// How far the latest render turns the whole sound down, dB.
+    turned_down: f64,
 }
 
 impl<S: GraphicSolver> Studio<S> {
@@ -59,6 +61,7 @@ impl<S: GraphicSolver> Studio<S> {
             device,
             rate,
             solution: None,
+            turned_down: 0.0,
         }
     }
 
@@ -79,10 +82,9 @@ impl<S: GraphicSolver> Studio<S> {
         transition: Transition,
     ) -> Result<ParamSnapshot<N>, RenderError> {
         let state = self.session.state.clone();
-        let (solution, snapshot) = self.render(&state, rate, transition)?;
+        let out = self.render(&state, rate, transition)?;
         self.rate = rate;
-        self.solution = Some(solution);
-        Ok(snapshot)
+        Ok(self.show(out))
     }
 
     /// Applies `command` and returns what the audio thread plays now.
@@ -94,15 +96,94 @@ impl<S: GraphicSolver> Studio<S> {
         command: Command,
         at: SystemTime,
     ) -> Result<(EntryId, ParamSnapshot<N>), StudioError> {
-        let command = self.exact::<N>(command);
+        let command = self.exact::<N>(self.held(command));
         let plan = self.session.plan(command).map_err(StudioError::Command)?;
         let transition = plan.command.transition();
-        let (solution, snapshot) = self
+        let out = self
             .render(&plan.after, self.rate, transition)
             .map_err(StudioError::Render)?;
         let id = self.session.commit(plan, at);
-        self.solution = Some(solution);
-        Ok((id, snapshot))
+        Ok((id, self.show(out)))
+    }
+
+    /// Keeps what the panel shows of a render, and returns its sound.
+    fn show<const N: usize>(&mut self, out: Rendered<N>) -> ParamSnapshot<N> {
+        self.turned_down = out.turned_down.get();
+        self.solution = Some(out.solution);
+        out.snapshot
+    }
+
+    /// The gains the bands stand at on this device.
+    fn played_gains(&self) -> Vec<f64> {
+        let state = Apply::state(&self.session);
+        state.editor.layout().map_or_else(Vec::new, |layout| {
+            state.sound.played_gains(layout, &self.device)
+        })
+    }
+
+    /// The command for setting `band` to `gain`, as
+    /// [`Session::band_command`], from where the bands stand on this device.
+    #[must_use]
+    pub fn band_command(&self, band: usize, gain: Decibels) -> Command {
+        self.session
+            .band_command_from(&self.played_gains(), band, gain)
+    }
+
+    /// `command` with every boost held to what this device allows at that
+    /// frequency (card R-18), so no edit makes the rest of the sound
+    /// quieter. A boost already past it (an imported curve) is not raised.
+    fn held(&self, command: Command) -> Command {
+        let state = Apply::state(&self.session);
+        let gains = self.played_gains();
+        let layout = state.editor.layout();
+        let hold = |freq: Hertz, now: f64, want: f64| want.min(self.device.most_at(freq).max(now));
+        let band_to = |band: usize, want: f64| {
+            let now = gains.get(band).copied().unwrap_or(0.0);
+            layout
+                .and_then(|l| l.band(band))
+                .map_or(want, |b| hold(b.center, now, want))
+        };
+        let db = |gain: f64, was: Decibels| Decibels::try_new(gain).unwrap_or(was);
+        match command {
+            Command::SetGain { band, gain } => Command::SetGain {
+                band,
+                gain: db(band_to(band, gain.get()), gain),
+            },
+            Command::Nudge { band, by } => {
+                let (Some(layout), Some(&now)) = (layout, gains.get(band)) else {
+                    return Command::Nudge { band, by };
+                };
+                let to = band_to(band, now + by.get());
+                let set = state.sound.graphic_gains(layout);
+                let from = set.get(band).copied().unwrap_or(now);
+                Command::Nudge {
+                    band,
+                    by: db(to - from, by),
+                }
+            }
+            Command::Draw { gains } => Command::Draw {
+                gains: gains
+                    .into_iter()
+                    .map(|(band, gain)| (band, db(band_to(band, gain.get()), gain)))
+                    .collect(),
+            },
+            Command::SetFilter { index, spec } => {
+                let now = match &state.sound.curve {
+                    Curve::Parametric(list) => list.get(index).map_or(0.0, |f| f.gain.get()),
+                    Curve::Points(_) => 0.0,
+                };
+                let gain = db(hold(spec.freq, now, spec.gain.get()), spec.gain);
+                Command::SetFilter {
+                    index,
+                    spec: BandSpec { gain, ..spec },
+                }
+            }
+            Command::AddFilter(spec) => {
+                let gain = db(hold(spec.freq, 0.0, spec.gain.get()), spec.gain);
+                Command::AddFilter(BandSpec { gain, ..spec })
+            }
+            other => other,
+        }
     }
 
     /// `command`, or for a graphic curve entering Parametric, the bells the
@@ -120,7 +201,7 @@ impl<S: GraphicSolver> Studio<S> {
             correction: None,
             ..self.device.clone()
         };
-        let Ok((s, _)) = Self::render_on::<N>(
+        let Ok(Rendered { solution: s, .. }) = Self::render_on::<N>(
             &mut self.renderer,
             &alone,
             &state,
@@ -168,11 +249,6 @@ impl<S: GraphicSolver> Studio<S> {
         self.rate
     }
 
-    /// Most total boost this device allows (Protect's boost ceiling).
-    pub const fn max_boost(&self) -> Decibels {
-        self.device.max_boost
-    }
-
     /// The device playing.
     #[must_use]
     pub const fn device(&self) -> &DeviceProfile {
@@ -184,6 +260,8 @@ impl<S: GraphicSolver> Studio<S> {
     pub fn panel(&self) -> EqPanelModel {
         let live = LiveInputs {
             solution: self.solution.clone(),
+            profile: Some(self.device.clone()),
+            turned_down: self.turned_down,
             ..LiveInputs::default()
         };
         self.session.project(&live)
@@ -196,7 +274,7 @@ impl<S: GraphicSolver> Studio<S> {
         state: &State,
         rate: SampleRate,
         transition: Transition,
-    ) -> Result<(Solution, ParamSnapshot<N>), RenderError> {
+    ) -> Result<Rendered<N>, RenderError> {
         Self::render_on::<N>(&mut self.renderer, &self.device, state, rate, transition)
     }
 
@@ -207,7 +285,7 @@ impl<S: GraphicSolver> Studio<S> {
         state: &State,
         rate: SampleRate,
         transition: Transition,
-    ) -> Result<(Solution, ParamSnapshot<N>), RenderError> {
+    ) -> Result<Rendered<N>, RenderError> {
         let preset = state
             .sound
             .to_preset(state.sound.preset.as_deref().unwrap_or_default());
@@ -218,18 +296,17 @@ impl<S: GraphicSolver> Studio<S> {
             rate,
             transition,
         };
-        let out = renderer.render::<N>(&job)?;
-        let snapshot = if state.bypass {
+        let mut out = renderer.render::<N>(&job)?;
+        if state.bypass {
             let draft = Draft {
                 bypass: true,
                 transition,
                 ..Draft::<N>::FLAT
             };
-            renderer.stamp(&draft, device, rate)?
-        } else {
-            out.snapshot
-        };
-        Ok((out.solution, snapshot))
+            out.snapshot = renderer.stamp(&draft, device, rate)?;
+            out.turned_down = Decibels::ZERO;
+        }
+        Ok(out)
     }
 }
 
@@ -407,6 +484,94 @@ mod tests {
         s.command::<31>(Command::SetEditor(Editor::Graphic31), T)
             .unwrap();
         assert!(s.panel().bands.iter().all(|b| b.gain.get() == 0.0));
+    }
+
+    #[test]
+    fn a_slider_goes_as_far_as_it_works_on_the_output() {
+        let twenty = Decibels::try_new(20.0).unwrap();
+        for (class, bass) in [
+            (DeviceClass::LaptopSpeakers, 6.0),
+            (DeviceClass::Unknown, 6.0),
+            (DeviceClass::Headphones, 12.0),
+        ] {
+            let device = DeviceProfile::defaults(class, "test");
+            let mut s = Studio::new(State::start(), Naive, device, SampleRate::Hz48000);
+            for band in 0..31 {
+                s.command::<31>(s.band_command(band, twenty), T).unwrap();
+                s.command::<31>(Command::Nudge { band, by: twenty }, T)
+                    .unwrap();
+            }
+            let panel = s.panel();
+            let gain = |band: usize| panel.bands[band].gain.get();
+            assert_eq!((gain(5), gain(17), gain(30)), (bass, 12.0, 12.0));
+            assert_eq!(panel.range.get(), 12.0);
+            let by = Decibels::try_new(-1.0).unwrap();
+            s.command::<31>(Command::Nudge { band: 5, by }, T).unwrap();
+            assert_eq!(s.panel().bands[5].gain.get(), bass - 1.0);
+        }
+    }
+
+    #[test]
+    fn a_boost_never_turns_the_rest_of_the_sound_down() {
+        use skyeq_engine::solver::MinimaxAdaptive;
+        for class in [DeviceClass::LaptopSpeakers, DeviceClass::Headphones] {
+            let device = DeviceProfile::defaults(class, "test");
+            let mut s = Studio::new(State::start(), MinimaxAdaptive, device, SampleRate::Hz48000);
+            for gain in [6.0, 9.0, 12.0] {
+                let gain = Decibels::try_new(gain).unwrap();
+                s.command::<31>(Command::Flatten, T).unwrap();
+                let gains = (0..10).map(|band| (band, gain)).collect();
+                let (_, sound) = s.command::<31>(Command::Draw { gains }, T).unwrap();
+                let held = 20.0 * sound.ceiling().get().log10();
+                assert!(held > -0.5, "the whole sound is turned down {held:.2} dB");
+                let (far, off) = (s.panel().achieved[200], s.panel().accuracy.get());
+                assert!(
+                    far.abs() <= off + 1e-9 && off < 1.0,
+                    "{far:.2} dB of {off:.2}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_preset_past_the_limit_is_held_here_and_whole_elsewhere() {
+        let boom = |db: f64| {
+            let mut sound = crate::state::Sound::flat(Layout::Bands31);
+            let mut gains = vec![0.0; 31];
+            gains[5] = db;
+            sound.curve = crate::state::graphic_curve(Layout::Bands31, &gains);
+            Command::ApplyPreset(Box::new(sound.to_preset("Boom")))
+        };
+        let laptop = DeviceProfile::defaults(DeviceClass::LaptopSpeakers, "laptop");
+        let mut s = Studio::new(State::start(), Naive, laptop, SampleRate::Hz48000);
+        s.command::<31>(boom(10.3), T).unwrap();
+        assert_eq!(s.panel().bands[5].gain.get(), 6.0);
+        assert_eq!(s.panel().turned_down, Decibels::ZERO);
+        s.set_device(DeviceProfile::defaults(DeviceClass::Headphones, "ears"));
+        assert!((s.panel().bands[5].gain.get() - 10.3).abs() < 1e-9);
+        s.command::<31>(Command::SetPreamp(Decibels::try_new(-6.0).unwrap()), T)
+            .unwrap();
+        s.command::<31>(boom(14.0), T).unwrap();
+        assert_eq!(s.panel().bands[5].gain.get(), 12.0);
+    }
+
+    #[test]
+    fn filters_that_add_up_past_the_limit_turn_the_sound_down_and_say_so() {
+        let device = DeviceProfile::defaults(DeviceClass::Headphones, "test");
+        let mut s = Studio::new(State::start(), Naive, device, SampleRate::Hz48000);
+        s.command::<31>(Command::SetEditor(Editor::Parametric), T)
+            .unwrap();
+        let bell = Command::AddFilter(BandSpec {
+            kind: FilterKind::Bell,
+            freq: Hertz::try_new(1_000.0).unwrap(),
+            gain: Decibels::try_new(20.0).unwrap(),
+            q: skyeq_core::units::Q::try_new(1.0).unwrap(),
+        });
+        s.command::<31>(bell.clone(), T).unwrap();
+        assert_eq!(s.panel().turned_down, Decibels::ZERO, "one is held to +12");
+        s.command::<31>(bell, T).unwrap();
+        let down = s.panel().turned_down.get();
+        assert!((down - 12.0).abs() < 0.1, "two make +24: {down:.2} dB");
     }
 
     /// Card R-4's exit number: after an edit, every model the window reads

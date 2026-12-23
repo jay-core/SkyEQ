@@ -7,19 +7,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 use skyeq_app::library::Library;
 use skyeq_app::session::Apply;
-use skyeq_app::state::AbSide;
+use skyeq_app::state::{AbSide, Sound};
 use skyeq_app::view::EqPanelModel;
 use skyeq_app::window::{WindowModel, macro_name};
 use skyeq_core::layers::{LayerDraft, StereoImage};
 use skyeq_core::units::{SampleRate, Unit};
-use skyeq_engine::device::DeviceProfile;
+use skyeq_engine::device::{DeviceProfile, SPARED_BOOST};
 use skyeq_engine::preset::{Curve, SimLayers};
 use skyeq_engine::render::{bass_floor, layers_for};
 use skyeq_engine::solver::{grid_freq, response};
 
 use crate::editors::{editor_key, kind_key};
 use crate::panel::{EqPanelRust, region_name};
-use crate::presets::preset_label;
+use crate::presets::{origin, preset_label};
 
 /// Milliseconds since 1970, for QML's clock.
 fn millis(at: SystemTime) -> f64 {
@@ -38,6 +38,23 @@ fn presets(panel: &EqPanelRust) -> Vec<Value> {
             |s| json!({ "name": s.preset.name, "kind": "USER", "edited": s.original.is_some() }),
         );
     builtin.chain(yours).collect()
+}
+
+/// The preset the sound came from, and its place in `presets`. A sound whose
+/// preset you removed is one you have not saved.
+fn preset_now(sound: &Sound, library: &Library, presets: &[Value]) -> Value {
+    let from = origin(sound, library);
+    let index = from.and_then(|name| {
+        presets
+            .iter()
+            .position(|p| p.get("name").and_then(Value::as_str) == Some(name))
+    });
+    json!({
+        "name": from.unwrap_or("No preset"),
+        "label": preset_label(sound, library),
+        "modified": sound.modified || (sound.preset.is_some() && from.is_none()),
+        "index": index,
+    })
 }
 
 /// The simulation cards, in order: name, what it is, tags, and the
@@ -198,12 +215,6 @@ pub(crate) fn view(panel: &EqPanelRust, model: &EqPanelModel) -> String {
         })
         .collect();
     let presets = presets(panel);
-    let name = state.sound.preset.as_deref().unwrap_or("No preset");
-    let index = state.sound.preset.as_ref().and_then(|n| {
-        presets
-            .iter()
-            .position(|p| p.get("name").and_then(Value::as_str) == Some(n.as_str()))
-    });
     json!({
         "editor": editor_key(window.editor),
         "bands": bands,
@@ -215,7 +226,7 @@ pub(crate) fn view(panel: &EqPanelRust, model: &EqPanelModel) -> String {
         "linked": window.linked.map_or("All", region_name),
         "filters": filters,
         "macros": macros,
-        "preset": { "name": name, "label": preset_label(&state.sound), "modified": window.modified, "index": index },
+        "preset": preset_now(&state.sound, &panel.library, &presets),
         "presets": presets,
         "simulation": simulation_playing(panel),
         "simLayers": simulation_layers(panel),
@@ -225,7 +236,9 @@ pub(crate) fn view(panel: &EqPanelRust, model: &EqPanelModel) -> String {
         "canUndo": window.can_undo,
         "canRedo": window.can_redo,
         "log": log,
-        "maxBoost": panel.studio.max_boost().get(),
+        "spared": panel.studio.device().spared_below().unwrap_or(0.0),
+        "sparedBoost": SPARED_BOOST.get(),
+        "turnedDown": model.turned_down.get(),
         "lift": panel.studio.device().lift.get(),
         "bass": panel.studio.device().bass.get(),
         "bassFloor": bass_floor(panel.studio.device()).map_or(0.0, Unit::get),

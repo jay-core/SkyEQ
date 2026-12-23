@@ -209,6 +209,7 @@ Window {
             if (Store.outputsOpen) Store.outputsOpen = false
             else if (Store.keysOpen) Store.keysOpen = false
             else if (Store.themeOpen) Store.themeOpen = false
+            else if (menu.removing !== "") menu.removing = ""
             else if (Store.menuOpen) { Store.menuOpen = false; menu.naming = false }
             else if (Store.focusMode) Store.focusMode = false
         }
@@ -243,7 +244,11 @@ Window {
         { name: "23-preamp-down", run: () => { Store.menuOpen = false; EqPanel.setPreamp(-4) } },
         { name: "24-preamp-lift", run: () => { EqPanel.setPreamp(6) } },
         { name: "25-output-lift", run: () => { Store.menuOpen = true } },
-        { name: "26-trouble", run: () => { Store.menuOpen = false; trouble.what = "System-wide is off: SkyEQ could not write its effect into an output's registry settings. Windows says: Access is denied. (os error 5)" } }
+        { name: "26-trouble", run: () => { Store.menuOpen = false; trouble.what = "System-wide is off: SkyEQ could not write its effect into an output's registry settings. Windows says: Access is denied. (os error 5)" } },
+        { name: "27-remove-asks", run: () => { trouble.what = ""; EqPanel.savePreset("Mine"); Store.menuOpen = true; menu.removing = "Mine" } },
+        { name: "28-removed", run: () => { menu.removing = ""; EqPanel.removePreset("Mine") } },
+        { name: "29-spared-bass", run: () => { Store.menuOpen = false; Store.flatten(); for (let i = 0; i < 31; i++) EqPanel.setGain(i, 12); EqPanel.select(9) } },
+        { name: "30-filters-add-up", run: () => { Store.flatten(); Store.setLayout("param"); Store.addNode("pk", 1000, 12, 0.7); Store.addNode("pk", 1200, 9, 0.7) } }
     ]
     function nextShot() {
         planAt++

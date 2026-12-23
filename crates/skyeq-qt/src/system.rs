@@ -539,12 +539,6 @@ impl qobject::EqPanel {
         self.change_output(|s| s.lift = lift);
     }
 
-    /// The output's Max boost, +6 to +12 dB (card R-14).
-    pub(crate) fn set_max_boost(self: Pin<&mut Self>, db: f64) {
-        let max = Decibels::try_new(db.round()).unwrap_or(Decibels::ZERO);
-        self.change_output(|s| s.max_boost = max);
-    }
-
     /// The output's Bass switch (card R-14).
     pub(crate) fn set_bass(self: Pin<&mut Self>, level: f64) {
         let level = Decibels::try_new(level.round()).unwrap_or(Decibels::ZERO);
@@ -559,7 +553,6 @@ impl qobject::EqPanel {
         let before = id.as_ref().map_or_else(
             || OutputSettings {
                 lift: device.lift,
-                max_boost: device.max_boost,
                 bass: device.bass,
             },
             |id| self.rust().system.outputs.settings(id),

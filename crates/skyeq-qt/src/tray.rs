@@ -16,6 +16,7 @@ use skyeq_app::tray::{
 use crate::bridge::qobject;
 use crate::panel::EqPanelRust;
 use crate::platform;
+use crate::presets::origin;
 
 /// What the tray shows at `now`.
 pub(crate) fn shown(panel: &EqPanelRust, now: SystemTime) -> TrayModel {
@@ -23,7 +24,7 @@ pub(crate) fn shown(panel: &EqPanelRust, now: SystemTime) -> TrayModel {
     TrayModel::new(
         panel.tray.icon(panel.system.live(), now),
         !state.bypass,
-        state.sound.preset.clone(),
+        origin(&state.sound, &panel.library).map(str::to_owned),
         panel.system.output_text(),
         panel.tray.protect(),
     )

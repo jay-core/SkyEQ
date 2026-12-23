@@ -182,6 +182,8 @@ pub mod qobject {
         #[qinvokable]
         fn restore_preset(self: Pin<&mut EqPanel>, name: &QString);
         #[qinvokable]
+        fn remove_preset(self: Pin<&mut EqPanel>, name: &QString);
+        #[qinvokable]
         fn import_preset(self: Pin<&mut EqPanel>, url: &QUrl);
         #[qinvokable]
         fn export_preset(self: Pin<&mut EqPanel>, url: &QUrl);
@@ -200,8 +202,6 @@ pub mod qobject {
         fn shutdown(self: Pin<&mut EqPanel>);
         #[qinvokable]
         fn set_preamp(self: Pin<&mut EqPanel>, db: f64);
-        #[qinvokable]
-        fn set_max_boost(self: Pin<&mut EqPanel>, db: f64);
         #[qinvokable]
         fn set_bass(self: Pin<&mut EqPanel>, level: f64);
         #[qinvokable]

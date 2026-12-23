@@ -56,6 +56,9 @@ pub struct Rendered<const N: usize> {
     pub solution: Solution,
     /// What the audio thread receives.
     pub snapshot: ParamSnapshot<N>,
+    /// How far the whole sound is turned down because the filters add up to
+    /// more boost than the device allows (Parametric only, card R-18).
+    pub turned_down: Decibels,
 }
 
 /// The renderer: a solver and the generation counter.
@@ -212,6 +215,8 @@ fn knots(curve: &Curve) -> Result<Vec<f64>, RenderError> {
 /// sampled on the grid, at every band centre of `layout` and at each curve's
 /// own points, so it is exact wherever the solver or the accuracy reads it
 /// (filters are evaluated on their analog prototype, independent of rate).
+/// It is held to the boost the device allows at each frequency, so the rest
+/// of the sound never has to be turned down for it (card R-18).
 fn target_of(
     preset: &Preset,
     device: &DeviceProfile,
@@ -234,7 +239,8 @@ fn target_of(
         .filter_map(|f| {
             let freq = Hertz::try_new(f).ok()?;
             let correction = device.correction.as_ref().map_or(0.0, |c| c.db_at(freq));
-            let db = preset.curve.db_at(freq) + correction;
+            let most = device.most_at(freq) - preset.preamp.get();
+            let db = (preset.curve.db_at(freq) + correction).min(most);
             Some(Point {
                 freq,
                 gain: Decibels::try_new(db.clamp(Decibels::MIN, Decibels::MAX)).ok()?,
@@ -242,6 +248,24 @@ fn target_of(
         })
         .collect();
     Target::try_new(points).map_err(RenderError::Target)
+}
+
+/// Boost past the device's limit that is let through: the solver's own error.
+const EASE_DB: f64 = 0.5;
+
+/// How far `bands`, played with `preamp`, go past the boost `device` allows,
+/// in dB (0 if they do not).
+fn excess(solution: &Solution, preamp: Decibels, device: &DeviceProfile) -> f64 {
+    let past = solution
+        .achieved
+        .iter()
+        .enumerate()
+        .filter_map(|(i, db)| {
+            let freq = Hertz::try_new(grid_freq(i)).ok()?;
+            Some(db + preamp.get() - device.most_at(freq))
+        })
+        .fold(0.0, f64::max);
+    if past > EASE_DB { past } else { 0.0 }
 }
 
 /// The filters of a parametric curve.
@@ -300,7 +324,13 @@ impl<S: GraphicSolver> Render for Renderer<S> {
             });
         }
         let mut draft = Draft::<N>::FLAT;
-        draft.preamp = preset.preamp;
+        let past = match how {
+            Realization::Graphic(_) => 0.0,
+            Realization::Parametric => excess(&solution, preset.preamp, device),
+        };
+        let turned_down = Decibels::try_new(past).unwrap_or(Decibels::ZERO);
+        draft.preamp =
+            Decibels::try_new(preset.preamp.get() - turned_down.get()).unwrap_or(preset.preamp);
         draft.lift = device.lift;
         draft.bass_shelf = bass_shelf_for(device);
         draft.layers = layers_for(preset.sim.as_ref(), device);
@@ -309,7 +339,11 @@ impl<S: GraphicSolver> Render for Renderer<S> {
             *slot = Some(band);
         }
         let snapshot = self.stamp(&draft, device, rate)?;
-        Ok(Rendered { solution, snapshot })
+        Ok(Rendered {
+            solution,
+            snapshot,
+            turned_down,
+        })
     }
 }
 

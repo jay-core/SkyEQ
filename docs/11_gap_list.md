@@ -23,6 +23,7 @@ its concept card first (D18).
 | 9 | The A/B switch | Swaps two sounds at their own loudness, so the louder one seems better | Matched in loudness (catalog: v1) |
 | 10 | Simple macros | When the sum of macro and preset passes ±24 dB, the part beyond is lost on switching back | Kept |
 | 11 | The Mac's "only silence" check | An app that plays pure silence for 6 s at the start looks the same as a missing permission, and System-wide turns off with a message | Told apart, by listening without muting |
+| 34 | A big boost on music already at full level | The limiter lowers everything on each beat, so the rest dips while the bass grows | Only the boosted bands give way |
 | 12 | The Windows effect is unsigned | It loads because Windows is told to allow unsigned effects; the first start can show a SmartScreen warning | Signed (needs a paid certificate) |
 
 ## 2. Expected of any equalizer, and missing
