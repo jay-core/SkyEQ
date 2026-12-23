@@ -1,0 +1,59 @@
+name: Windows sound
+
+on:
+  push:
+    branches: ["fix/windows-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-sound-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: "1.100.1"
+
+jobs:
+  sound:
+    name: A tone through Windows' own audio engine
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: A virtual sound cable
+        uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
+
+      - name: Build the effect and the sound check
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p skyeq-ffi --lib --target-dir target/apo
+          cmake -S crates/skyeq-backend-apo/apo -B target/apo/cmake -A x64
+          cmake --build target/apo/cmake --config Release
+
+      - name: Install as a person would
+        shell: cmd
+        run: |
+          copy /y target\apo\cmake\Release\SkyEqApo.dll crates\skyeq-backend-apo\apo\
+          call crates\skyeq-backend-apo\apo\install-apo.cmd < nul
+          exit /b 0
+
+      - name: Play, record, compare
+        shell: pwsh
+        run: |
+          ./target/apo/cmake/Release/sound.exe
+          $code = $LASTEXITCODE
+          '--- who loaded the effect'
+          tasklist /m SkyEqApo.dll
+          '--- effects registered on each output'
+          reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' /s /f 'd04e05a6' 2>&1 | Out-String
+          '--- newest audio events'
+          Get-WinEvent -ListLog '*Audio*' -ErrorAction SilentlyContinue | Where-Object RecordCount | ForEach-Object {
+            Get-WinEvent -LogName $_.LogName -MaxEvents 12 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 300
+          }
+          exit $code
