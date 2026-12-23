@@ -133,9 +133,10 @@ Window {
         Behavior on color { ColorAnimation { duration: Theme.slow; easing.type: Easing.OutQuad } }
 
         Header { id: header; width: parent.width; z: 2 }
+        Trouble { id: trouble; y: header.height; width: parent.width }
         Item {
             id: body
-            y: header.height
+            y: header.height + trouble.height
             width: parent.width
             height: parent.height - y - status.height
             EqScreen {
@@ -237,7 +238,8 @@ Window {
         { name: "22-edited", run: () => { menu.commit() } },
         { name: "23-preamp-down", run: () => { Store.menuOpen = false; EqPanel.setPreamp(-4) } },
         { name: "24-preamp-lift", run: () => { EqPanel.setPreamp(6) } },
-        { name: "25-output-lift", run: () => { Store.menuOpen = true } }
+        { name: "25-output-lift", run: () => { Store.menuOpen = true } },
+        { name: "26-trouble", run: () => { Store.menuOpen = false; trouble.what = "System-wide is off. SkyEQ could not write its effect into an output's registry settings. Windows says: Access is denied. (os error 5)" } }
     ]
     function nextShot() {
         planAt++

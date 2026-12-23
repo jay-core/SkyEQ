@@ -233,6 +233,7 @@ pub(crate) fn view(panel: &EqPanelRust, model: &EqPanelModel) -> String {
         "outputs": panel.system.outputs_json(),
         "systemWide": panel.system.switch(),
         "live": panel.system.live(),
+        "trouble": panel.system.trouble(),
         "playing": panel.listen.running.is_some(),
         "source": panel.listen.source_name(),
         "version": env!("CARGO_PKG_VERSION"),

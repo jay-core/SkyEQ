@@ -187,6 +187,10 @@ pub mod qobject {
         #[qinvokable]
         fn toggle_system_wide(self: Pin<&mut EqPanel>);
         #[qinvokable]
+        fn remove_effect(self: Pin<&mut EqPanel>);
+        #[qinvokable]
+        fn dismiss_trouble(self: Pin<&mut EqPanel>);
+        #[qinvokable]
         fn choose_output(self: Pin<&mut EqPanel>, id: &QString);
         #[qinvokable]
         fn shutdown(self: Pin<&mut EqPanel>);

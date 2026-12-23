@@ -55,6 +55,12 @@ pub(crate) struct SystemState {
     is_default: bool,
     /// The outputs you can pick.
     choices: Vec<OutputChoice>,
+    /// You have just turned System-wide on: a set-up it needs may ask you
+    /// for rights now, and never later by surprise (card R-17).
+    asked: bool,
+    /// What keeps SkyEQ from the output, shown above the window until it is
+    /// solved or dismissed (card R-17).
+    trouble: Option<String>,
 }
 
 /// The kind of output, in words.
@@ -110,8 +116,13 @@ impl SystemState {
         if let Some(r) = running.as_ref().filter(|_| settings.system_wide) {
             r.system.set_default(true);
         }
+        let trouble = problem
+            .as_ref()
+            .map(|why| format!("System-wide sound cannot start: {why}"));
         let state = Self {
             running,
+            asked: false,
+            trouble,
             problem,
             settings,
             settings_path,
@@ -163,7 +174,7 @@ impl SystemState {
         };
         let state = match (self.is_default, self.settings.system_wide) {
             (true, _) => "System-wide on",
-            (false, true) => "System-wide waiting for the default output",
+            (false, true) => "System-wide waiting",
             (false, false) => "System-wide off",
         };
         format!(
@@ -180,6 +191,11 @@ impl SystemState {
             (Some(_), None) => "No output".to_owned(),
             (Some(_), Some(o)) => format!("{} · {}", kind_name(o.kind), o.label),
         }
+    }
+
+    /// What keeps SkyEQ from the output, in full, for the window.
+    pub(crate) fn trouble(&self) -> &str {
+        self.trouble.as_deref().unwrap_or_default()
     }
 
     /// The outputs you can pick, for the window: id, port, device, kind in
@@ -263,8 +279,29 @@ impl qobject::EqPanel {
     /// Turns System-wide on or off, and keeps the choice for next time.
     pub(crate) fn toggle_system_wide(mut self: Pin<&mut Self>) {
         let on = !self.rust().system.switch();
-        let note = self.as_mut().rust_mut().system.set_switch(on);
+        let mut panel = self.as_mut().rust_mut();
+        panel.system.asked = on;
+        if panel.system.running.is_some() {
+            panel.system.trouble = None;
+        }
+        let note = panel.system.set_switch(on);
+        panel.notice = note;
+        self.refresh();
+    }
+
+    /// Takes SkyEQ's audio effect off Windows (card R-17).
+    pub(crate) fn remove_effect(mut self: Pin<&mut Self>) {
+        let note = self.as_mut().rust_mut().system.set_switch(false);
         self.as_mut().rust_mut().notice = note;
+        if let Some(r) = self.rust().system.running.as_ref() {
+            r.system.remove();
+        }
+        self.refresh();
+    }
+
+    /// Hides what keeps SkyEQ from the output until it changes.
+    pub(crate) fn dismiss_trouble(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().system.trouble = None;
         self.refresh();
     }
 
@@ -333,13 +370,36 @@ impl qobject::EqPanel {
     fn on_report(mut self: Pin<&mut Self>, report: SystemReport) {
         match report {
             SystemReport::Output(info) => self.moved_to(info),
-            SystemReport::Default(on) => self.as_mut().rust_mut().system.is_default = on,
+            SystemReport::Default(on) => {
+                let mut panel = self.as_mut().rust_mut();
+                panel.system.is_default = on;
+                if on {
+                    panel.system.asked = false;
+                    panel.system.trouble = None;
+                }
+            }
             SystemReport::Outputs(list) => self.as_mut().rust_mut().system.choices = list,
             SystemReport::Rate(_) => self.restart_output(),
             SystemReport::GaveUp(why) => {
-                let kept = self.as_mut().rust_mut().system.set_switch(false);
-                let note = kept.unwrap_or_else(|| format!("System-wide turned off: {why}"));
-                self.as_mut().rust_mut().notice = Some(note);
+                let mut panel = self.as_mut().rust_mut();
+                panel.system.trouble = Some(format!("System-wide is off. {why}"));
+                let note = panel.system.set_switch(false);
+                panel.notice = note;
+            }
+            SystemReport::Held(why) => {
+                self.as_mut().rust_mut().system.trouble =
+                    why.map(|why| format!("System-wide is waiting. {why}"));
+            }
+            SystemReport::NeedsSetUp(why) => {
+                let system = &mut self.as_mut().rust_mut().system;
+                if let Some(r) = system.running.as_ref().filter(|_| system.asked) {
+                    r.system.set_up();
+                } else {
+                    system.trouble = Some(format!(
+                        "System-wide is waiting. {why}. Turn System-wide off and on to add it"
+                    ));
+                }
+                system.asked = false;
             }
         }
     }
@@ -360,7 +420,10 @@ impl qobject::EqPanel {
                 state.running = Some(running);
                 state.problem = None;
             }
-            Err(why) => state.problem = Some(why),
+            Err(why) => {
+                state.trouble = Some(format!("System-wide sound cannot start: {why}"));
+                state.problem = Some(why);
+            }
         }
         self.refresh();
     }
@@ -459,7 +522,7 @@ impl qobject::EqPanel {
         settings.apply(&mut device);
         self.as_mut().rust_mut().studio.set_device(device);
         if let Err(e) = saved {
-            self.as_mut().rust_mut().system.problem = Some(format!("Not kept for next time: {e}"));
+            self.as_mut().rust_mut().notice = Some(format!("Not kept for next time: {e}"));
         }
         self.as_mut().rerender();
         self.refresh();

@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 
 using Microsoft::WRL::ComPtr;
 
@@ -123,7 +124,7 @@ int32_t skyeq_outputs(skyeq_output* out, uint32_t room, uint32_t* count)
             o.rate = f.wf.nSamplesPerSec;
             o.channels = f.wf.nChannels;
         }
-        o.is_default = std::wcscmp(o.id, standard) == 0 ? 1 : 0;
+        o.is_default = wcscmp(o.id, standard) == 0 ? 1 : 0;
         ++*count;
     }
     return S_OK;

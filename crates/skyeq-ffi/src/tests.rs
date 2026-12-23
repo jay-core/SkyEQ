@@ -63,8 +63,12 @@ fn noise(seed: u32, len: usize) -> Vec<f32> {
 }
 
 #[test]
-fn the_version_is_one() {
-    assert_eq!(skyeq_abi_version(), 2);
+fn the_version_is_the_headers() {
+    let header = include_str!("../../../include/skyeq.h");
+    assert!(header.contains(&format!(
+        "#define SKYEQ_ABI_VERSION {}u\n",
+        skyeq_abi_version()
+    )));
 }
 
 #[test]

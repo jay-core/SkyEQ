@@ -82,6 +82,7 @@ QtObject {
     function chooseOutput(id) { EqPanel.chooseOutput(id); outputsOpen = false }
     readonly property bool systemWide: v.systemWide
     readonly property bool live: v.live
+    readonly property string trouble: v.trouble || ""
     readonly property bool playing: v.playing
     readonly property string source: v.source
     readonly property string meter: EqPanel.meter

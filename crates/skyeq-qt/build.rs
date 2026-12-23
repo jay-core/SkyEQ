@@ -46,7 +46,7 @@ const PARTS: [&str; 31] = [
 ];
 
 /// More parts.
-const MORE_PARTS: [&str; 8] = [
+const MORE_PARTS: [&str; 9] = [
     "Grow",
     "Hatch",
     "Nudge",
@@ -55,6 +55,7 @@ const MORE_PARTS: [&str; 8] = [
     "SimulateScreen",
     "MeasureScreen",
     "OutputList",
+    "Trouble",
 ];
 
 /// The tray icon's three states (cards UI-4, R-11), served at

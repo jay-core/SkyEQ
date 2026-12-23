@@ -348,7 +348,7 @@ Item {
                             { label: "Keyboard shortcuts", note: "B · X · F · ←→ · ↑↓ · Ctrl+Z", act: "keys" },
                             { label: "About SkyEQ", note: "version " + Store.version + " · " + Store.system, act: "" },
                             { label: "Quit SkyEQ", note: "sound plays on, unprocessed", act: "quit" }
-                        ]
+                        ].concat(Store.system === "Windows" ? [{ label: "Remove from Windows", note: "takes SkyEQ's audio effect off every output", act: "remove" }] : [])
                         Item {
                             width: col.width
                             height: 40
@@ -358,6 +358,7 @@ Item {
                                     if (modelData.act === "theme") { Store.menuOpen = false; Store.themeOpen = true }
                                     else if (modelData.act === "keys") { Store.menuOpen = false; Store.keysOpen = true }
                                     else if (modelData.act === "quit") menu.quit()
+                                    else if (modelData.act === "remove") { Store.menuOpen = false; EqPanel.removeEffect() }
                                 } }
                             Mono { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: modelData.note }
                         }
