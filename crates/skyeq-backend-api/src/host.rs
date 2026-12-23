@@ -87,6 +87,12 @@ pub enum Report {
     /// started for: the window starts SkyEQ's output again at this rate.
     /// Only macOS sends it (card R-13); PipeWire converts the rate itself.
     Rate(u32),
+    /// System-wide is on, but the output does not play through SkyEQ, for
+    /// this reason; `None` once nothing holds it (card R-17).
+    Held(Option<String>),
+    /// The output plays through SkyEQ only after a set-up, needed for this
+    /// reason: [`Link::set_up`] does it. Only Windows sends it (card R-17).
+    NeedsSetUp(String),
 }
 
 /// What the window asks of a backend's system-wide sound.
@@ -97,6 +103,10 @@ pub enum Request {
     /// Send to this output (an [`OutputChoice::id`]), as picking it in the
     /// system's settings does.
     Choose(String),
+    /// Set the system up for SkyEQ, asking for the rights it needs.
+    SetUp,
+    /// Undo [`Request::SetUp`].
+    Remove,
     /// End the system-wide sound and stop.
     Quit,
 }
@@ -168,6 +178,17 @@ impl Link {
         (self.post)(Request::Choose(id.to_owned()));
     }
 
+    /// Sets the system up for SkyEQ, after [`Report::NeedsSetUp`]. Systems
+    /// that need no set-up do nothing.
+    pub fn set_up(&self) {
+        (self.post)(Request::SetUp);
+    }
+
+    /// Takes away what [`Link::set_up`] added to the system.
+    pub fn remove(&self) {
+        (self.post)(Request::Remove);
+    }
+
     /// Asks the loop to end the system-wide sound and stop.
     pub fn quit(&self) {
         (self.post)(Request::Quit);
@@ -214,12 +235,16 @@ mod tests {
         );
         link.set_default(true);
         link.choose("speakers");
+        link.set_up();
+        link.remove();
         link.quit();
         assert_eq!(
             *posted.lock().unwrap(),
             [
                 Request::Default(true),
                 Request::Choose("speakers".to_owned()),
+                Request::SetUp,
+                Request::Remove,
                 Request::Quit
             ]
         );

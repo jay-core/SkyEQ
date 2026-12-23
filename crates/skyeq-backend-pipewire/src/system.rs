@@ -341,6 +341,7 @@ fn run(
             match request {
                 Request::Default(on) => watch.borrow_mut().request(on),
                 Request::Choose(id) => watch.borrow_mut().choose(&id),
+                Request::SetUp | Request::Remove => {}
                 Request::Quit => {
                     watch.borrow_mut().quit();
                     // Quits once PipeWire has the default back.

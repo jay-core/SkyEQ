@@ -1,17 +1,36 @@
 [package]
 name = "skyeq-backend-apo"
-description = "SkyEQ on Windows (card R-16): the window's side of SkyEQ's APO, through its shared block."
+description = "SkyEQ on Windows (cards R-16, R-17): the window's side of SkyEQ's audio effect, and its set-up."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[target.'cfg(windows)'.dependencies]
+[dependencies]
 skyeq-backend-api.workspace = true
+
+[target.'cfg(windows)'.dependencies]
 skyeq-core.workspace = true
 skyeq-ffi = { path = "../skyeq-ffi" }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_Registry"] }
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+# Compiles src/outputs.cpp on Windows. Already in Cargo.lock through the Qt
+# build tools: nothing new is downloaded.
+cc = "1.13"
 
 [lints]
 workspace = true

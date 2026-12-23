@@ -746,6 +746,7 @@ dependencies = [
 name = "skyeq-backend-apo"
 version = "1.1.0"
 dependencies = [
+ "cc",
  "skyeq-backend-api",
  "skyeq-core",
  "skyeq-ffi",

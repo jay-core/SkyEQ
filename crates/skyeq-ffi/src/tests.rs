@@ -366,3 +366,17 @@ fn params_of_gives_back_what_to_core_read() {
     );
     assert_eq!(back, p);
 }
+
+#[test]
+fn the_effects_states_read_back() {
+    for state in [
+        EffectState::Idle,
+        EffectState::Ready,
+        EffectState::Format,
+        EffectState::Failed,
+        EffectState::Refused,
+    ] {
+        assert_eq!(EffectState::of(state as u32), state);
+    }
+    assert_eq!(EffectState::of(99), EffectState::Failed);
+}

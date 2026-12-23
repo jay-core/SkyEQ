@@ -173,7 +173,7 @@ impl Worker {
                     let _ = ffi::set_default_output(&id);
                 }
                 Ok(Request::Quit) | Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => {}
+                Ok(Request::SetUp | Request::Remove) | Err(RecvTimeoutError::Timeout) => {}
             }
             self.tick();
         }

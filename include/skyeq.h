@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SKYEQ_ABI_VERSION 2u
+#define SKYEQ_ABI_VERSION 3u
 #define SKYEQ_MAX_BANDS   31
 #define SKYEQ_MAX_FRAMES  16384u
 
@@ -89,14 +89,25 @@ typedef struct skyeq_params {
 } skyeq_params;
 
 /* The block the Windows APO shares with SkyEQ's window, named SKYEQ_SHARED_NAME. */
-#define SKYEQ_SHARED_NAME L"Global\\SkyEQ.Params"
+#define SKYEQ_SHARED_NAME L"Global\\SkyEQ.3"
 typedef struct skyeq_shared {
     volatile uint32_t sequence; /* odd while the window writes */
     uint32_t     enabled;       /* 0: pass the sound through */
     skyeq_params params;
-    volatile uint32_t heard;
-    uint32_t     channels;
+    volatile uint32_t heard;    /* one more for every buffer of sound */
+    uint32_t     channels;      /* of the output the APO last started on */
+    uint32_t     rate;          /* the same, Hz */
+    uint32_t     state;         /* skyeq_effect_state */
 } skyeq_shared;
+
+/* How the APO is. */
+typedef enum skyeq_effect_state {
+    SKYEQ_EFFECT_IDLE = 0,
+    SKYEQ_EFFECT_READY = 1,
+    SKYEQ_EFFECT_FORMAT = 2,
+    SKYEQ_EFFECT_FAILED = 3,
+    SKYEQ_EFFECT_REFUSED = 4
+} skyeq_effect_state;
 
 typedef struct skyeq_instance skyeq_instance; /* opaque */
 

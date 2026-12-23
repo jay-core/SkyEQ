@@ -3,14 +3,11 @@ name: Windows sound
 on:
   push:
     branches: ["fix/windows-*"]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: windows-sound-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   RUST_VERSION: "1.100.1"
@@ -21,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-2022]
+        os: [windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -29,55 +26,28 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Cargo cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: sound-${{ matrix.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+
       - name: A virtual sound cable
         uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
 
-      - name: Build the effect and the sound check
+      - name: Build the effect, the set-up and the sound check
         shell: bash
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p skyeq-ffi --lib --target-dir target/apo
-          cmake -S crates/skyeq-backend-apo/apo -B target/apo/cmake -A x64 -DSKYEQ_TRACE=ON
+          cargo build --release -p skyeq-backend-apo --example effect
+          cmake -S crates/skyeq-backend-apo/apo -B target/apo/cmake -A x64
           cmake --build target/apo/cmake --config Release
+          mkdir -p run
+          cp target/release/examples/effect.exe target/apo/cmake/Release/{sound.exe,SkyEqApo.dll} run/
 
-      - name: Install as a person would
-        shell: cmd
-        run: |
-          type nul > C:\Users\Public\skyeq-apo.log
-          icacls C:\Users\Public\skyeq-apo.log /grant Everyone:F
-          copy /y target\apo\cmake\Release\SkyEqApo.dll crates\skyeq-backend-apo\apo\
-          call crates\skyeq-backend-apo\apo\install-apo.cmd < nul
-          exit /b 0
-
-      - name: Play, record, compare
+      - name: Play, record and compare, for every way a driver sets an output up
         shell: pwsh
-        run: |
-          foreach ($root in 'HKLM:', 'HKCU:') {
-            foreach ($leaf in 'microphone', 'microphone\NonPackaged') {
-              $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\$leaf"
-              New-Item $key -Force | Out-Null
-              Set-ItemProperty $key Value Allow
-            }
-          }
-          ./target/apo/cmake/Release/sound.exe
-          $code = $LASTEXITCODE
-          '--- what Windows asked of the effect'
-          Get-Content C:\Users\Public\skyeq-apo.log -ErrorAction SilentlyContinue
-          '--- the whole effect setup of each output'
-          Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' | ForEach-Object { reg query ($_.Name + '\FxProperties') }
-          reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Audio'
-          Get-Item 'C:\Program Files\SkyEQ\SkyEqApo.dll' | Format-List FullName, Length
-          '--- effects registered on each output'
-          reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' /s /f 'd04e05a6' 2>&1 | Out-String
-          '--- refused files'
-          Get-WinEvent -LogName 'Microsoft-Windows-CodeIntegrity/Operational' -MaxEvents 15 -ErrorAction SilentlyContinue | Format-List TimeCreated, Id, Message | Out-String -Width 400
-          '--- newest audio events'
-          Get-WinEvent -ListLog '*Audio*' -ErrorAction SilentlyContinue | Where-Object RecordCount | ForEach-Object {
-            Get-WinEvent -LogName $_.LogName -MaxEvents 12 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 300
-          }
-          exit $code
-
-      - name: Every way to attach
-        if: always()
-        shell: pwsh
-        run: ./crates/skyeq-backend-apo/apo/tests/ways.ps1
+        run: ./crates/skyeq-backend-apo/apo/tests/sound.ps1

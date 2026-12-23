@@ -58,7 +58,7 @@ pub mod exports;
 
 /// The ABI version. Raised on any change to a struct or function once it is
 /// released; version 1 is not released yet.
-pub const SKYEQ_ABI_VERSION: u32 = 2;
+pub const SKYEQ_ABI_VERSION: u32 = 3;
 
 /// Bands in [`SkyeqParams`]: the largest chain SkyEQ runs.
 pub const SKYEQ_MAX_BANDS: usize = 31;
@@ -247,10 +247,45 @@ pub struct SkyeqShared {
     pub heard: u32,
     /// The channels of the output the APO last started on.
     pub channels: u32,
+    /// The rate of the output the APO last started on, Hz.
+    pub rate: u32,
+    /// How the APO is, an [`EffectState`].
+    pub state: u32,
+}
+
+/// How the Windows APO is, as it says in the shared block (card R-17).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EffectState {
+    /// It has not started on an output yet.
+    Idle = 0,
+    /// It runs.
+    Ready = 1,
+    /// The output's format is not 32-bit float stereo at a supported rate.
+    Format = 2,
+    /// The chain could not be made.
+    Failed = 3,
+    /// The last sound was refused; the output plays untouched.
+    Refused = 4,
+}
+
+impl EffectState {
+    /// The state numbered `n`; a number this version does not know is
+    /// [`EffectState::Failed`].
+    #[must_use]
+    pub const fn of(n: u32) -> Self {
+        match n {
+            0 => Self::Idle,
+            1 => Self::Ready,
+            2 => Self::Format,
+            4 => Self::Refused,
+            _ => Self::Failed,
+        }
+    }
 }
 
 /// The shared block's name.
-pub const SKYEQ_SHARED_NAME: &str = "Global\\SkyEQ.Params";
+pub const SKYEQ_SHARED_NAME: &str = "Global\\SkyEQ.3";
 
 /// The C parameters for `draft`, with Protect's `floor_hz` (0 = off),
 /// `max_boost_db`, `long_term_dbfs` and `long_term_seconds`.
