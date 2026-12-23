@@ -31,6 +31,9 @@ which output plays. All three are fixed.
   not be saved. A dot in an imported file's name cut the name short.
 - A settings file that could not be read was silently replaced by the defaults.
 - Some messages showed programmer's text.
+- The Windows zip left out Microsoft's C++ runtime, so SkyEQ could not open on a PC
+  without it. It is now inside.
+- The window was larger than a small screen. It now fits the one it opens on.
 
 **Not verified.** Windows 10 or 11 on a PC with a real sound card, and Windows' own
 question there. What is missing is in [the gap list](../docs/11_gap_list.md).

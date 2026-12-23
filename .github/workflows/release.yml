@@ -101,6 +101,9 @@ jobs:
           cp target/release/skyeq.exe dist/SkyEQ/
           cp target/apo/cmake/Release/SkyEqApo.dll dist/SkyEQ/
           windeployqt.exe --release --no-translations --qmldir crates/skyeq-qt/qml dist/SkyEQ/skyeq.exe
+          vs="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)"
+          cp "$(cygpath -u "$vs")"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/*.dll dist/SkyEQ/
+          ls dist/SkyEQ/{vcruntime140,vcruntime140_1,msvcp140,msvcp140_1}.dll
           cp README.md dist/SkyEQ/
           (cd dist && 7z a -tzip ../SkyEQ-windows-x64.zip SkyEQ > /dev/null)
           ls -la SkyEQ-windows-x64.zip

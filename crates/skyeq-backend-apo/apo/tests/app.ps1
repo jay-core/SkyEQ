@@ -63,6 +63,9 @@ Check 'the cable carries the tone' { $plain.Level -gt -40 }
 $first = Start-SkyEq
 Start-Sleep 30
 Check 'SkyEQ runs' { -not $first.HasExited }
+$runtime = (Get-Process -Id $first.Id).Modules | Where-Object ModuleName -match '^(vcruntime|msvcp)140'
+$runtime | ForEach-Object { "      $($_.FileName)" }
+Check 'it brings its own C++ runtime' { $runtime -and -not ($runtime | Where-Object { -not $_.FileName.StartsWith($app, 'OrdinalIgnoreCase') }) }
 Picture 'opened'
 $on = Hear 'SkyEQ open, -12 dB at 1 kHz'
 Check 'the window drives the effect' { $on.Said -match 'enabled 1' -and $on.Said -match 'state 1' -and $on.Said -notmatch 'beats 0' }
