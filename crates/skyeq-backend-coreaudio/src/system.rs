@@ -23,7 +23,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread;
 use std::time::Duration;
 
 use skyeq_backend_api::DeviceKind;
@@ -92,21 +91,10 @@ where
     if !ffi::taps() {
         return Err("system-wide sound needs macOS 14.2 or later".to_owned());
     }
-    let (requests, requests_rx) = mpsc::channel::<Request>();
     let (reports_tx, reports) = mpsc::channel();
     let gaps = Arc::new(AtomicU32::new(0));
     let mut worker = Worker::new(rate, Box::new(effect), reports_tx, Arc::clone(&gaps));
-    let handle = thread::Builder::new()
-        .name("skyeq-system".to_owned())
-        .spawn(move || worker.run(&requests_rx))
-        .map_err(|e| format!("cannot start: {e}"))?;
-    let post = move |r| {
-        let _ = requests.send(r);
-    };
-    let wait = move || {
-        let _ = handle.join();
-    };
-    Ok(Link::new(post, reports, gaps, wait))
+    Link::start(move |requests| worker.run(requests), reports, gaps)
 }
 
 /// The tap that runs now.

@@ -8,7 +8,8 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
 
 use crate::DeviceKind;
 
@@ -155,6 +156,31 @@ impl Link {
         }
     }
 
+    /// Starts `run` on a thread of its own and links to it: `run` gets the
+    /// requests and ends after [`Request::Quit`]. Reports and dropouts are
+    /// read as in [`Link::new`].
+    ///
+    /// # Errors
+    /// Why the thread could not start.
+    pub fn start(
+        run: impl FnOnce(&Receiver<Request>) + Send + 'static,
+        reports: Receiver<Report>,
+        gaps: Arc<AtomicU32>,
+    ) -> Result<Self, String> {
+        let (requests, requests_rx) = mpsc::channel();
+        let handle = thread::Builder::new()
+            .name("skyeq-system".to_owned())
+            .spawn(move || run(&requests_rx))
+            .map_err(|e| format!("cannot start: {e}"))?;
+        let post = move |r| {
+            let _ = requests.send(r);
+        };
+        let wait = move || {
+            let _ = handle.join();
+        };
+        Ok(Self::new(post, reports, gaps, wait))
+    }
+
     /// Ends the system-wide sound, so the apps play straight to the output
     /// again, and waits for the loop.
     pub fn stop(mut self) {
@@ -220,7 +246,6 @@ impl Drop for Link {
 mod tests {
     use super::*;
     use std::sync::Mutex;
-    use std::sync::mpsc;
 
     #[test]
     fn a_link_posts_requests_and_reads_reports_and_gaps() {
@@ -260,6 +285,31 @@ mod tests {
         assert_eq!(link.reports(), []);
         gaps.store(3, Ordering::Relaxed);
         assert_eq!(link.gaps(), 3);
+    }
+
+    #[test]
+    fn a_started_link_runs_until_it_is_stopped() {
+        let (tx, reports) = mpsc::channel();
+        let ended = Arc::new(AtomicU32::new(0));
+        let run = {
+            let ended = Arc::clone(&ended);
+            move |requests: &Receiver<Request>| {
+                for request in requests {
+                    match request {
+                        Request::Default(on) => tx.send(Report::Default(on)).unwrap(),
+                        Request::Quit => break,
+                        _ => {}
+                    }
+                }
+                ended.fetch_add(1, Ordering::Relaxed);
+            }
+        };
+        let link = Link::start(run, reports, Arc::new(AtomicU32::new(0))).unwrap();
+        link.set_default(true);
+        assert_eq!(link.reports.recv(), Ok(Report::Default(true)));
+        assert_eq!(ended.load(Ordering::Relaxed), 0);
+        link.stop();
+        assert_eq!(ended.load(Ordering::Relaxed), 1);
     }
 
     #[test]

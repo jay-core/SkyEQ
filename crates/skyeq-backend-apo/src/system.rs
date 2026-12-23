@@ -154,20 +154,10 @@ pub fn start(rate: u32) -> Result<System, String> {
         on: false,
         given: None,
     }));
-    let (requests, requests_rx) = mpsc::channel::<Request>();
     let (reports_tx, reports) = mpsc::channel();
     let mut worker = Worker::new(rate, reports_tx, Arc::clone(&door));
-    let handle = thread::Builder::new()
-        .name("skyeq-system".to_owned())
-        .spawn(move || worker.run(&requests_rx))
-        .map_err(|e| format!("cannot start: {e}"))?;
-    let post = move |r| {
-        let _ = requests.send(r);
-    };
-    let wait = move || {
-        let _ = handle.join();
-    };
-    let link = Link::new(post, reports, Arc::new(AtomicU32::new(0)), wait);
+    let gaps = Arc::new(AtomicU32::new(0));
+    let link = Link::start(move |requests| worker.run(requests), reports, gaps)?;
     Ok(System { link, door })
 }
 
