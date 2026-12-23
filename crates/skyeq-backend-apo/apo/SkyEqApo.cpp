@@ -77,41 +77,38 @@ class SkyEqApo final : public IAudioProcessingObject,
                        public IAudioProcessingObjectConfiguration,
                        public IAudioSystemEffects2 {
 public:
-    SkyEqApo() { ++gObjects; }
+    struct Self final : public IUnknown {
+        explicit Self(SkyEqApo& owner) : apo(owner) {}
 
-    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override
-    {
-        if (!ppv) {
-            return E_POINTER;
-        }
-        if (riid == __uuidof(IUnknown) || riid == __uuidof(IAudioProcessingObject)) {
-            *ppv = static_cast<IAudioProcessingObject*>(this);
-        } else if (riid == __uuidof(IAudioProcessingObjectRT)) {
-            *ppv = static_cast<IAudioProcessingObjectRT*>(this);
-        } else if (riid == __uuidof(IAudioProcessingObjectConfiguration)) {
-            *ppv = static_cast<IAudioProcessingObjectConfiguration*>(this);
-        } else if (riid == __uuidof(IAudioSystemEffects)) {
-            *ppv = static_cast<IAudioSystemEffects*>(this);
-        } else if (riid == __uuidof(IAudioSystemEffects2)) {
-            *ppv = static_cast<IAudioSystemEffects2*>(this);
-        } else {
-            *ppv = nullptr;
-            return E_NOINTERFACE;
-        }
-        AddRef();
-        return S_OK;
-    }
+        STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override { return apo.find(riid, ppv); }
 
-    STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
+        STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
 
-    STDMETHODIMP_(ULONG) Release() override
-    {
-        ULONG left = --refs;
-        if (left == 0) {
-            delete this;
+        STDMETHODIMP_(ULONG) Release() override
+        {
+            ULONG left = --refs;
+            if (left == 0) {
+                delete &apo;
+            }
+            return left;
         }
-        return left;
-    }
+
+        SkyEqApo& apo;
+        std::atomic<ULONG> refs{1};
+    };
+
+    explicit SkyEqApo(IUnknown* around) : outer(around ? around : &self) { ++gObjects; }
+
+    SkyEqApo(const SkyEqApo&) = delete;
+    SkyEqApo& operator=(const SkyEqApo&) = delete;
+
+    Self self{*this};
+
+    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override { return outer->QueryInterface(riid, ppv); }
+
+    STDMETHODIMP_(ULONG) AddRef() override { return outer->AddRef(); }
+
+    STDMETHODIMP_(ULONG) Release() override { return outer->Release(); }
 
     STDMETHODIMP Reset() override
     {
@@ -325,6 +322,33 @@ public:
     }
 
 private:
+    HRESULT find(REFIID riid, void** ppv)
+    {
+        if (!ppv) {
+            return E_POINTER;
+        }
+        IUnknown* found = nullptr;
+        if (riid == __uuidof(IUnknown)) {
+            *ppv = found = &self;
+        } else if (riid == __uuidof(IAudioProcessingObject)) {
+            *ppv = found = static_cast<IAudioProcessingObject*>(this);
+        } else if (riid == __uuidof(IAudioProcessingObjectRT)) {
+            *ppv = found = static_cast<IAudioProcessingObjectRT*>(this);
+        } else if (riid == __uuidof(IAudioProcessingObjectConfiguration)) {
+            *ppv = found = static_cast<IAudioProcessingObjectConfiguration*>(this);
+        } else if (riid == __uuidof(IAudioSystemEffects)) {
+            *ppv = found = static_cast<IAudioSystemEffects*>(this);
+        } else if (riid == __uuidof(IAudioSystemEffects2)) {
+            *ppv = found = static_cast<IAudioSystemEffects2*>(this);
+        }
+        if (!found) {
+            *ppv = nullptr;
+            return E_NOINTERFACE;
+        }
+        found->AddRef();
+        return S_OK;
+    }
+
     ~SkyEqApo()
     {
         if (locked) {
@@ -439,7 +463,7 @@ private:
         } while (WaitForSingleObject(stop, 20) == WAIT_TIMEOUT);
     }
 
-    std::atomic<ULONG> refs{1};
+    IUnknown* outer;
     IAudioProcessingObject* child = nullptr;
     IAudioProcessingObjectRT* childRt = nullptr;
     IAudioProcessingObjectConfiguration* childConfig = nullptr;
@@ -481,15 +505,15 @@ public:
             return E_POINTER;
         }
         *ppv = nullptr;
-        if (outer) {
+        if (outer && riid != __uuidof(IUnknown)) {
             return CLASS_E_NOAGGREGATION;
         }
-        auto* apo = new (std::nothrow) SkyEqApo();
+        auto* apo = new (std::nothrow) SkyEqApo(outer);
         if (!apo) {
             return E_OUTOFMEMORY;
         }
-        HRESULT hr = apo->QueryInterface(riid, ppv);
-        apo->Release();
+        HRESULT hr = apo->self.QueryInterface(riid, ppv);
+        apo->self.Release();
         return hr;
     }
 
